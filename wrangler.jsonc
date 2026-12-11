@@ -1,12 +1,24 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "colorbenz-id-cards",
-  "main": ".open-next/worker.js",
+  "main": "custom-worker.ts",
   "compatibility_date": "2026-12-11",
-  "compatibility_flags": ["nodejs_compat"],
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "assets": {
     "directory": ".open-next/assets",
     "binding": "ASSETS"
+  },
+  // Holds "sb_origin": the current barboox Supabase tunnel address (see deploy/barboox).
+  "kv_namespaces": [{ "binding": "CONFIG", "id": "0d55212e926d4d31853e35d7874d2457" }],
+  "services": [
+    {
+      "binding": "WORKER_SELF_REFERENCE",
+      "service": "colorbenz-id-cards"
+    }
+  ],
+  // Drain the review/render job queue every 5 minutes (see custom-worker.ts).
+  "triggers": {
+    "crons": ["*/5 * * * *"]
   },
   "observability": {
     "enabled": true,
@@ -20,7 +32,13 @@
       "head_sampling_rate": 1
     }
   },
+  // Non-secret runtime config. Secrets are set with `wrangler secret put`:
+  //   SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY, REGISTER_SECRET,
+  //   WORKER_CRON_SECRET, COLORBENZ_PLATFORM_ADMIN_EMAILS, EMAIL_API_KEY, PHOTO_AI_API_KEY
+  // The Supabase address is NOT a setting: barboox registers it in KV (sb_origin).
   "vars": {
-    "NEXT_PUBLIC_APP_URL": "https://colorbenz-id-cards.colorbenz.workers.dev"
+    "APP_URL": "https://colorbenz-id-cards.colorbenz.workers.dev",
+    "EMAIL_PROVIDER": "none",
+    "PHOTO_AI_PROVIDER": "none"
   }
 }

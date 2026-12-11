@@ -1,7 +1,7 @@
 import { createSupabaseAdminClient } from "@/lib/supabase/server";
 import { renderCardSidePdf } from "@/lib/pdf/render-card";
 import { generateOpaqueToken, hashToken } from "@/lib/security/tokens";
-import { getPublicEnv } from "@/lib/env";
+import { getAppUrl } from "@/lib/env";
 import type { TemplateFieldConfig } from "@/lib/templates/schema";
 
 export interface ReplacementResult {
@@ -218,7 +218,7 @@ export async function issueReplacementForEmployee(params: {
     created_by: params.requestedByUserId ?? null,
   });
 
-  const { appUrl } = getPublicEnv();
+  const appUrl = getAppUrl();
   return {
     mode: "invited_for_new_photo",
     inviteUrl: `${appUrl}/i/${encodeURIComponent(rawToken)}`,

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { handleAuthError, requireOrgAccess } from "@/lib/auth/session";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { generateOpaqueToken, hashToken } from "@/lib/security/tokens";
-import { getPublicEnv } from "@/lib/env";
+import { getAppUrl } from "@/lib/env";
 
 const createInviteSchema = z.object({
   expiresInDays: z.number().int().min(1).max(60).optional().default(14),
@@ -154,7 +154,7 @@ export async function POST(
       return NextResponse.json({ error: error.message }, { status: 400 });
     }
 
-    const { appUrl } = getPublicEnv();
+    const appUrl = getAppUrl(request);
     const inviteUrl = `${appUrl}/i/${encodeURIComponent(rawToken)}`;
 
     return NextResponse.json({ invite, inviteUrl }, { status: 201 });

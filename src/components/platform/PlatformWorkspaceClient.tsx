@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { Building2, Copy, Check, MailPlus, Plus, ArrowRight } from "lucide-react";
+import { Building2, Plus, ArrowRight, UserCog } from "lucide-react";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 
 interface OrganizationRow {
@@ -11,13 +11,6 @@ interface OrganizationRow {
   slug: string;
   status: string;
   created_at: string;
-}
-
-interface AdminInvitationRow {
-  id: string;
-  email: string;
-  status: string;
-  expires_at: string;
 }
 
 export function PlatformWorkspaceClient({
@@ -32,15 +25,6 @@ export function PlatformWorkspaceClient({
   const [orgSlug, setOrgSlug] = useState("");
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
-
-  const [selectedOrg, setSelectedOrg] = useState<OrganizationRow | null>(null);
-  const [invites, setInvites] = useState<AdminInvitationRow[]>([]);
-  const [loadingInvites, setLoadingInvites] = useState(false);
-  const [inviteEmail, setInviteEmail] = useState("");
-  const [inviting, setInviting] = useState(false);
-  const [inviteError, setInviteError] = useState<string | null>(null);
-  const [generatedUrl, setGeneratedUrl] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
 
   function slugify(value: string) {
     return value
@@ -76,59 +60,6 @@ export function PlatformWorkspaceClient({
     }
   }
 
-  async function openOrgAdminPanel(org: OrganizationRow) {
-    setSelectedOrg(org);
-    setGeneratedUrl(null);
-    setInviteError(null);
-    setLoadingInvites(true);
-    try {
-      const res = await fetch(`/api/organizations/${org.id}/admin-invites`);
-      const data = await res.json();
-      if (res.ok) {
-        setInvites(data.invitations ?? []);
-      }
-    } finally {
-      setLoadingInvites(false);
-    }
-  }
-
-  async function handleSendAdminInvite(e: React.FormEvent) {
-    e.preventDefault();
-    if (!selectedOrg) return;
-    setInviting(true);
-    setInviteError(null);
-    setGeneratedUrl(null);
-    try {
-      const res = await fetch(
-        `/api/organizations/${selectedOrg.id}/admin-invites`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ email: inviteEmail }),
-        }
-      );
-      const data = await res.json();
-      if (!res.ok) {
-        setInviteError(data.error || "Failed to create admin invitation.");
-        return;
-      }
-      setInvites((prev) => [data.invitation, ...prev]);
-      setGeneratedUrl(data.inviteUrl);
-      setInviteEmail("");
-    } catch (err) {
-      setInviteError(err instanceof Error ? err.message : "Network error.");
-    } finally {
-      setInviting(false);
-    }
-  }
-
-  async function handleCopyUrl() {
-    if (!generatedUrl) return;
-    await navigator.clipboard.writeText(generatedUrl);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  }
-
   return (
     <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6 lg:px-8">
       {/* Header */}
@@ -138,7 +69,7 @@ export function PlatformWorkspaceClient({
             Companies
           </h1>
           <p className="mt-1 text-sm text-[#545C56]">
-            Create isolated company workspaces and invite company admins.
+            Create isolated company workspaces, then add each company's admins from its Team page.
           </p>
         </div>
         <button
@@ -153,7 +84,7 @@ export function PlatformWorkspaceClient({
 
       {/* Main Content + Side Panel */}
       <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-12">
-        <div className={selectedOrg ? "lg:col-span-7" : "lg:col-span-12"}>
+        <div className="lg:col-span-12">
           {organizations.length === 0 ? (
             <div className="rounded-lg border border-[#D8DED7] bg-white p-8 text-center">
               <Building2 className="mx-auto h-8 w-8 text-[#545C56]" />
@@ -188,9 +119,7 @@ export function PlatformWorkspaceClient({
                   {organizations.map((org) => (
                     <tr
                       key={org.id}
-                      className={`transition-colors hover:bg-[#F6F5F1]/60 ${
-                        selectedOrg?.id === org.id ? "bg-[#F6F5F1]" : ""
-                      }`}
+                      className="transition-colors hover:bg-[#F6F5F1]/60"
                     >
                       <td className="px-4 py-3.5 font-medium text-[#1B201C]">
                         {org.name}
@@ -203,14 +132,13 @@ export function PlatformWorkspaceClient({
                       </td>
                       <td className="px-4 py-3.5 text-right">
                         <div className="inline-flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => openOrgAdminPanel(org)}
+                          <Link
+                            href={`/org/${org.id}/team`}
                             className="inline-flex min-h-[36px] items-center gap-1.5 rounded-md border border-[#D8DED7] bg-white px-3 text-xs font-medium text-[#1B201C] hover:bg-[#F6F5F1]"
                           >
-                            <MailPlus className="h-3.5 w-3.5" />
-                            <span>Admins</span>
-                          </button>
+                            <UserCog className="h-3.5 w-3.5" />
+                            <span>Team</span>
+                          </Link>
                           <Link
                             href={`/org/${org.id}/employees`}
                             className="inline-flex min-h-[36px] items-center gap-1 rounded-md border border-[#D8DED7] bg-white px-3 text-xs font-medium text-[#23563F] hover:bg-[#F6F5F1]"
@@ -228,121 +156,6 @@ export function PlatformWorkspaceClient({
           )}
         </div>
 
-        {/* Company Admin Invitations Side Panel */}
-        {selectedOrg && (
-          <aside className="rounded-lg border border-[#D8DED7] bg-white p-5 lg:col-span-5">
-            <div className="flex items-start justify-between border-b border-[#D8DED7] pb-3">
-              <div>
-                <p className="text-xs font-medium uppercase tracking-wider text-[#545C56]">
-                  Company Admins
-                </p>
-                <h2 className="text-lg font-semibold text-[#1B201C]">
-                  {selectedOrg.name}
-                </h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelectedOrg(null)}
-                className="rounded-md px-2 py-1 text-xs font-medium text-[#545C56] hover:bg-[#ECEEEB]"
-              >
-                Close
-              </button>
-            </div>
-
-            <form onSubmit={handleSendAdminInvite} className="mt-4 space-y-3">
-              <label
-                htmlFor="invite-admin-email"
-                className="block text-sm font-medium text-[#1B201C]"
-              >
-                Invite company admin
-              </label>
-              <div className="flex flex-col gap-2 sm:flex-row">
-                <input
-                  id="invite-admin-email"
-                  type="email"
-                  required
-                  value={inviteEmail}
-                  onChange={(e) => setInviteEmail(e.target.value)}
-                  placeholder="hr@northwind.com"
-                  className="min-h-[44px] flex-1 rounded-md border border-[#D8DED7] bg-white px-3 text-sm text-[#1B201C] focus:border-[#23563F] focus:outline-none"
-                />
-                <button
-                  type="submit"
-                  disabled={inviting}
-                  className="min-h-[44px] shrink-0 rounded-md bg-[#23563F] px-4 text-sm font-medium text-white hover:bg-[#1B4432] disabled:opacity-60"
-                >
-                  {inviting ? "Creating..." : "Create invite"}
-                </button>
-              </div>
-              {inviteError && (
-                <p className="text-xs text-[#991B1B]" role="alert">
-                  {inviteError}
-                </p>
-              )}
-            </form>
-
-            {generatedUrl && (
-              <div className="mt-4 rounded-md border border-[#22C55E]/40 bg-[#DCFCE7] p-3">
-                <p className="text-xs font-medium text-[#166534]">
-                  One-time admin invite link created
-                </p>
-                <div className="mt-2 flex items-center gap-2">
-                  <input
-                    type="text"
-                    readOnly
-                    value={generatedUrl}
-                    aria-label="Generated invite URL"
-                    className="min-h-[36px] flex-1 rounded border border-[#D8DED7] bg-white px-2 font-mono-id text-xs text-[#1B201C]"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleCopyUrl}
-                    className="inline-flex min-h-[36px] items-center gap-1 rounded border border-[#D8DED7] bg-white px-2.5 text-xs font-medium text-[#1B201C] hover:bg-[#F6F5F1]"
-                  >
-                    {copied ? (
-                      <>
-                        <Check className="h-3.5 w-3.5 text-[#166534]" />
-                        <span>Copied</span>
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="h-3.5 w-3.5" />
-                        <span>Copy</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-              </div>
-            )}
-
-            <div className="mt-5">
-              <h3 className="text-xs font-medium uppercase tracking-wider text-[#545C56]">
-                Recent invitations
-              </h3>
-              {loadingInvites ? (
-                <p className="mt-3 text-sm text-[#545C56]">Loading...</p>
-              ) : invites.length === 0 ? (
-                <p className="mt-3 text-sm text-[#545C56]">
-                  No admin invitations yet.
-                </p>
-              ) : (
-                <ul className="mt-2 divide-y divide-[#D8DED7]">
-                  {invites.map((inv) => (
-                    <li
-                      key={inv.id}
-                      className="flex items-center justify-between py-2.5 text-sm"
-                    >
-                      <span className="truncate pr-2 text-[#1B201C]">
-                        {inv.email}
-                      </span>
-                      <StatusBadge status={inv.status} />
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          </aside>
-        )}
       </div>
 
       {/* Create Company Modal */}

@@ -16,11 +16,6 @@ export const createOrganizationSchema = z.object({
     ),
 });
 
-export const inviteCompanyAdminSchema = z.object({
-  email: z.string().trim().toLowerCase().email("Valid email address required."),
-  expiresInDays: z.number().int().min(1).max(30).optional().default(7),
-});
-
 export const createEmployeeSchema = z.object({
   staff_id: z
     .string()
@@ -43,8 +38,4 @@ export const createEmployeeSchema = z.object({
     .optional()
     .or(z.literal(""))
     .nullable(),
-});
-
-export const acceptAdminInviteSchema = z.object({
-  token: z.string().trim().min(16, "Invalid invitation token."),
 });

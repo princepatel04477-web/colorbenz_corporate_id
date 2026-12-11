@@ -1,0 +1,15 @@
+# Colorbenz ID Cards: Cloudflare quick tunnel to the "Corporate-ID-Card"
+# Supabase API gateway (Kong, port 8400) on barboox. Same pattern as School
+# Store's store-api-tunnel. Studio (:3400) is NOT exposed.
+#
+# Install on barboox: see deploy/barboox/README.md
+name: colorbenz-id-tunnel
+services:
+  colorbenz-id-tunnel:
+    image: cloudflare/cloudflared:latest
+    container_name: colorbenz-id-tunnel
+    restart: unless-stopped
+    network_mode: host
+    # Metrics on 20242 (School Store's tunnel uses 20241). /quicktunnel there
+    # reports the current *.trycloudflare.com address.
+    command: tunnel --no-autoupdate --metrics 127.0.0.1:20242 --url http://127.0.0.1:8400

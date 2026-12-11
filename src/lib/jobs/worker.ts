@@ -1,6 +1,7 @@
 import { createSupabaseAdminClient } from "@/lib/supabase/server";
 import { generateOpaqueToken, hashToken } from "@/lib/security/tokens";
-import { getPublicEnv } from "@/lib/env";
+import { getAppUrl } from "@/lib/env";
+import { sendTransactionalEmail } from "@/lib/email/delivery";
 import { runDeterministicChecks } from "@/lib/review/deterministic";
 import {
   RetryableProviderError,
@@ -298,8 +299,33 @@ async function applyReviewFailure(
       expires_at: expiresAt,
     });
 
-    const { appUrl } = getPublicEnv();
-    void appUrl; // Resubmission URL can be retrieved/sent by company admin or emailer
+    // Send the employee their correction reasons and the new private link.
+    const [{ data: employee }, { data: org }] = await Promise.all([
+      admin
+        .from("employees")
+        .select("full_name, email")
+        .eq("id", submission.employee_id)
+        .maybeSingle(),
+      admin
+        .from("organizations")
+        .select("name")
+        .eq("id", submission.organization_id)
+        .maybeSingle(),
+    ]);
+
+    if (employee?.email) {
+      const url = `${getAppUrl()}/i/${encodeURIComponent(rawToken)}`;
+      const reasonLines = reasons.map((r) => `- ${r.message}`).join("\n");
+      try {
+        await sendTransactionalEmail({
+          to: employee.email,
+          subject: `${org?.name ?? "Your company"} — please update your ID card details`,
+          text: `Hello ${employee.full_name},\n\nWe could not approve your ID card submission yet:\n${reasonLines}\n\nPlease fix these using your private link (valid for 7 days):\n${url}\n`,
+        });
+      } catch {
+        // Email is best-effort; company admins can still issue a fresh link.
+      }
+    }
   }
 }
 

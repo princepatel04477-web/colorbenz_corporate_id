@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -23,6 +23,9 @@ export interface AppShellOrg {
   slug: string;
 }
 
+/** Remembers the company a platform admin opened last, in this browser. */
+const LAST_ORG_KEY = "colorbenz:last-company";
+
 interface AppShellProps {
   userEmail: string;
   isPlatformAdmin: boolean;
@@ -41,6 +44,25 @@ export function AppShell({
   const pathname = usePathname();
   const router = useRouter();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [lastOrgId, setLastOrgId] = useState<string | null>(null);
+
+  const activeOrgId = activeOrg?.id;
+  useEffect(() => {
+    // Storage can be blocked by the browser; the menu works without it.
+    try {
+      if (activeOrgId) localStorage.setItem(LAST_ORG_KEY, activeOrgId);
+      else setLastOrgId(localStorage.getItem(LAST_ORG_KEY));
+    } catch {}
+  }, [activeOrgId]);
+
+  // Platform pages have no company open. Show the company pages there too, for
+  // the company opened last, or else the first one by name.
+  const menuOrg =
+    activeOrg ??
+    (isPlatformAdmin
+      ? (organizations.find((org) => org.id === lastOrgId) ??
+        [...organizations].sort((a, b) => a.name.localeCompare(b.name))[0])
+      : undefined);
 
   async function handleSignOut() {
     await fetch("/api/auth/sign-out", { method: "POST" }).catch(() => null);
@@ -98,10 +120,15 @@ export function AppShell({
           </Link>
         </>
       )}
-      {activeOrg && (
+      {menuOrg && (
         <>
+          {isPlatformAdmin && (
+            <p className="mt-3 truncate border-t border-[#D8DED7] px-3 pb-1 pt-4 text-xs font-medium text-[#545C56]">
+              {menuOrg.name}
+            </p>
+          )}
           <Link
-            href={`/org/${activeOrg.id}/employees`}
+            href={`/org/${menuOrg.id}/employees`}
             onClick={() => setMobileOpen(false)}
             className={`flex min-h-[44px] items-center gap-2.5 rounded-md px-3 text-sm font-medium transition-colors ${
               pathname.includes("/employees")
@@ -113,7 +140,7 @@ export function AppShell({
             <span>Employees</span>
           </Link>
           <Link
-            href={`/org/${activeOrg.id}/print-queue`}
+            href={`/org/${menuOrg.id}/print-queue`}
             onClick={() => setMobileOpen(false)}
             className={`flex min-h-[44px] items-center gap-2.5 rounded-md px-3 text-sm font-medium transition-colors ${
               pathname.includes("/print-queue")
@@ -125,7 +152,7 @@ export function AppShell({
             <span>Print Queue</span>
           </Link>
           <Link
-            href={`/org/${activeOrg.id}/roster-sync`}
+            href={`/org/${menuOrg.id}/roster-sync`}
             onClick={() => setMobileOpen(false)}
             className={`flex min-h-[44px] items-center gap-2.5 rounded-md px-3 text-sm font-medium transition-colors ${
               pathname.includes("/roster-sync")
@@ -137,7 +164,7 @@ export function AppShell({
             <span>Roster Sync &amp; Bulk</span>
           </Link>
           <Link
-            href={`/org/${activeOrg.id}/team`}
+            href={`/org/${menuOrg.id}/team`}
             onClick={() => setMobileOpen(false)}
             className={`flex min-h-[44px] items-center gap-2.5 rounded-md px-3 text-sm font-medium transition-colors ${
               pathname.endsWith("/team")
@@ -182,7 +209,7 @@ export function AppShell({
             className="fixed inset-0 bg-[#1B201C]/30"
             onClick={() => setMobileOpen(false)}
           />
-          <aside className="relative z-50 flex h-full w-72 flex-col justify-between border-r border-[#D8DED7] bg-white p-4">
+          <aside className="relative z-50 flex h-full w-72 flex-col justify-between gap-4 overflow-y-auto border-r border-[#D8DED7] bg-white p-4">
             <div className="space-y-4">
               <div className="flex items-center justify-between border-b border-[#D8DED7] pb-3">
                 <div>

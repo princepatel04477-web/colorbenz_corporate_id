@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { handleAuthError, requirePlatformAdmin } from "@/lib/auth/session";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { decodePngToRgb } from "@/lib/images/png";
 
 export async function POST(
   request: Request,
@@ -34,6 +35,20 @@ export async function POST(
       );
     }
 
+    // Decode it now, so a file that cannot print is refused here and not
+    // found out when the cards are made.
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    try {
+      decodePngToRgb(bytes);
+    } catch (err) {
+      return NextResponse.json(
+        {
+          error: err instanceof Error ? err.message : "This image cannot be read.",
+        },
+        { status: 400 }
+      );
+    }
+
     const supabase = await createSupabaseServerClient();
     const { data: version } = await supabase
       .from("template_versions")
@@ -58,11 +73,10 @@ export async function POST(
     }
 
     const objectPath = `${orgId}/${templateId}/${versionId}-${side}.png`;
-    const arrayBuffer = await file.arrayBuffer();
 
     const { error: uploadError } = await supabase.storage
       .from("template-artwork")
-      .upload(objectPath, arrayBuffer, {
+      .upload(objectPath, bytes, {
         contentType: "image/png",
         upsert: true,
       });

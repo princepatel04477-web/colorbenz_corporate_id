@@ -13,8 +13,9 @@ import {
   LayoutTemplate,
   Printer,
   RefreshCw,
+  ShieldCheck,
+  UserCog,
 } from "lucide-react";
-import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
 export interface AppShellOrg {
   id: string;
@@ -42,8 +43,7 @@ export function AppShell({
   const [mobileOpen, setMobileOpen] = useState(false);
 
   async function handleSignOut() {
-    const supabase = createSupabaseBrowserClient();
-    await supabase.auth.signOut();
+    await fetch("/api/auth/sign-out", { method: "POST" }).catch(() => null);
     router.push("/login");
     router.refresh();
   }
@@ -70,7 +70,7 @@ export function AppShell({
             }`}
           >
             <Building2 className="h-4 w-4 shrink-0" />
-            <span>Companies &amp; Admins</span>
+            <span>Companies</span>
           </Link>
           <Link
             href="/platform/templates"
@@ -83,6 +83,18 @@ export function AppShell({
           >
             <LayoutTemplate className="h-4 w-4 shrink-0" />
             <span>Template Editor</span>
+          </Link>
+          <Link
+            href="/platform/staff"
+            onClick={() => setMobileOpen(false)}
+            className={`flex min-h-[44px] items-center gap-2.5 rounded-md px-3 text-sm font-medium transition-colors ${
+              pathname.startsWith("/platform/staff")
+                ? "bg-[#23563F] text-white"
+                : "text-[#1B201C] hover:bg-[#ECEEEB]"
+            }`}
+          >
+            <ShieldCheck className="h-4 w-4 shrink-0" />
+            <span>Colorbenz Staff</span>
           </Link>
         </>
       )}
@@ -123,6 +135,18 @@ export function AppShell({
           >
             <RefreshCw className="h-4 w-4 shrink-0" />
             <span>Roster Sync &amp; Bulk</span>
+          </Link>
+          <Link
+            href={`/org/${activeOrg.id}/team`}
+            onClick={() => setMobileOpen(false)}
+            className={`flex min-h-[44px] items-center gap-2.5 rounded-md px-3 text-sm font-medium transition-colors ${
+              pathname.endsWith("/team")
+                ? "bg-[#23563F] text-white"
+                : "text-[#1B201C] hover:bg-[#ECEEEB]"
+            }`}
+          >
+            <UserCog className="h-4 w-4 shrink-0" />
+            <span>Team</span>
           </Link>
         </>
       )}

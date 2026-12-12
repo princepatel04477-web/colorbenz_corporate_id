@@ -116,6 +116,8 @@ export function TemplateEditorClient({
         setFields([]);
         setSelectedFieldId(null);
       }
+    } catch {
+      setError("Could not reach the server. Check your connection and try again.");
     } finally {
       setLoading(false);
     }
@@ -173,13 +175,16 @@ export function TemplateEditorClient({
         selectVersion(data.version);
       }
       setNotice("Created new editable draft version.");
+    } catch {
+      setError("Could not reach the server. Check your connection and try again.");
     } finally {
       setSaving(false);
     }
   }
 
-  async function handleSaveDraft() {
-    if (!currentVersion || !isDraft) return;
+  /** Resolves to false when the draft was not saved. */
+  async function handleSaveDraft(): Promise<boolean> {
+    if (!currentVersion || !isDraft) return false;
     setSaving(true);
     setError(null);
     setNotice(null);
@@ -199,12 +204,16 @@ export function TemplateEditorClient({
       const data = await res.json();
       if (!res.ok) {
         setError(data.error || "Failed to save draft.");
-        return;
+        return false;
       }
       setVersions((prev) =>
         prev.map((v) => (v.id === data.version.id ? data.version : v))
       );
       setNotice("Draft saved.");
+      return true;
+    } catch {
+      setError("Could not reach the server. Check your connection and try again.");
+      return false;
     } finally {
       setSaving(false);
     }
@@ -216,9 +225,8 @@ export function TemplateEditorClient({
     setError(null);
     setNotice(null);
     try {
-      if (isDraft) {
-        await handleSaveDraft();
-      }
+      // Never publish an older version than the one on screen.
+      if (isDraft && !(await handleSaveDraft())) return;
       const res = await fetch(
         `/api/organizations/${selectedOrgId}/templates/${currentVersion.template_id}/versions/${currentVersion.id}`,
         {
@@ -237,8 +245,14 @@ export function TemplateEditorClient({
       );
       setActiveOrgVersionId(data.version.id);
       setNotice(
-        `Version v${data.version.version_number} published and assigned to workspace.`
+        `Version v${data.version.version_number} published and assigned to workspace.${
+          data.waitingCards > 0
+            ? ` Cards for ${data.waitingCards} waiting employee(s) are being made. Large groups can take a while.`
+            : ""
+        }`
       );
+    } catch {
+      setError("Could not reach the server. Check your connection and try again.");
     } finally {
       setPublishing(false);
     }
@@ -272,6 +286,8 @@ export function TemplateEditorClient({
         prev.map((v) => (v.id === data.version.id ? data.version : v))
       );
       setNotice(`Uploaded ${targetSide} PNG artwork.`);
+    } catch {
+      setError("Could not reach the server. Check your connection and try again.");
     } finally {
       setUploadingSide(null);
     }

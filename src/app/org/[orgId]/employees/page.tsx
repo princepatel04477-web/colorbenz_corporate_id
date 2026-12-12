@@ -3,6 +3,7 @@ import Link from "next/link";
 import { AuthorizationError, getAuthContext, requireOrgAccess } from "@/lib/auth/session";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { AppShell } from "@/components/layout/AppShell";
+import type { TemplateFieldConfig } from "@/lib/templates/schema";
 import {
   EmployeesWorkspaceClient,
   type EmployeeRow,
@@ -133,6 +134,25 @@ export default async function OrganizationEmployeesPage({
     active_template_version_id: null,
   };
 
+  // Crop photos to the shape the card uses: the assigned template, or the
+  // newest draft while nothing is published yet.
+  const versions = supabase
+    .from("template_versions")
+    .select("fields_schema")
+    .eq("organization_id", orgId);
+  const { data: version } = await (activeOrg.active_template_version_id
+    ? versions.eq("id", activeOrg.active_template_version_id)
+    : versions.order("created_at", { ascending: false })
+  )
+    .limit(1)
+    .maybeSingle();
+  const photoField = (
+    (version?.fields_schema ?? []) as TemplateFieldConfig[]
+  ).find((f) => f.type === "photo");
+  const photoAspectRatio = photoField
+    ? photoField.width_mm / photoField.height_mm
+    : 24 / 30;
+
   return (
     <AppShell
       userEmail={ctx.email}
@@ -144,6 +164,8 @@ export default async function OrganizationEmployeesPage({
         organizationId={orgId}
         organizationName={activeOrg.name}
         hasAssignedTemplate={Boolean(activeOrg.active_template_version_id)}
+        isPlatformAdmin={ctx.isPlatformAdmin}
+        photoAspectRatio={photoAspectRatio}
         initialEmployees={enrichedEmployees}
       />
     </AppShell>

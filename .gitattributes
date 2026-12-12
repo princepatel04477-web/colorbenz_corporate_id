@@ -1,0 +1,6 @@
+# These run on barboox (Linux). Windows line endings would break them, so
+# always check them out with LF, even on Windows.
+*.sh text eol=lf
+*.service text eol=lf
+*.timer text eol=lf
+deploy/barboox/** text eol=lf

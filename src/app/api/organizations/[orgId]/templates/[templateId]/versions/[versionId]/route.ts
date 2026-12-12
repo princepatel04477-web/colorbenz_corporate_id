@@ -2,6 +2,10 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { handleAuthError, requirePlatformAdmin } from "@/lib/auth/session";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import {
+  queueWaitingSubmissions,
+  runReviewAndRender,
+} from "@/lib/cards/submissions";
 
 const fieldSchema = z.object({
   id: z.string().min(1),
@@ -142,6 +146,7 @@ export async function POST(
     }
 
     let publishedVersion = existing;
+    let waitingCards = 0;
     if (existing.status === "draft") {
       const { data: updated, error } = await supabase
         .from("template_versions")
@@ -163,13 +168,20 @@ export async function POST(
     }
 
     if (parsed.success && parsed.data.assignToOrganization) {
-      await supabase
+      const { error: assignError } = await supabase
         .from("organizations")
         .update({ active_template_version_id: versionId })
         .eq("id", orgId);
+      if (assignError) {
+        return NextResponse.json({ error: assignError.message }, { status: 400 });
+      }
+
+      // Make cards for employees whose details were saved before this template.
+      waitingCards = await queueWaitingSubmissions(orgId, versionId);
+      if (waitingCards > 0) await runReviewAndRender(6);
     }
 
-    return NextResponse.json({ version: publishedVersion });
+    return NextResponse.json({ version: publishedVersion, waitingCards });
   } catch (err) {
     return handleAuthError(err);
   }

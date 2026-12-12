@@ -8,6 +8,8 @@ interface PhotoCropperProps {
   aspectRatio: number; // width / height
   onConfirm: (blob: Blob, previewDataUrl: string) => void;
   onRetake: () => void;
+  /** The browser cannot show this file, for example a HEIC photo. */
+  onUnreadable: () => void;
   uploading?: boolean;
 }
 
@@ -16,6 +18,7 @@ export function PhotoCropper({
   aspectRatio,
   onConfirm,
   onRetake,
+  onUnreadable,
   uploading = false,
 }: PhotoCropperProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -30,7 +33,10 @@ export function PhotoCropper({
   useEffect(() => {
     setZoom(1.1);
     setOffset({ x: 0, y: 0 });
-    setImgLoaded(false);
+    // A fast image can finish loading before this runs, and onLoad won't fire
+    // again, so read the real state instead of assuming it is still loading.
+    const img = imgRef.current;
+    setImgLoaded(Boolean(img?.complete && img.naturalWidth > 0));
   }, [imageSrc]);
 
   function handlePointerDown(e: React.PointerEvent) {
@@ -118,6 +124,7 @@ export function PhotoCropper({
           src={imageSrc}
           alt="Crop preview"
           onLoad={() => setImgLoaded(true)}
+          onError={onUnreadable}
           draggable={false}
           style={{
             transform: `translate(${offset.x}px, ${offset.y}px) scale(${zoom})`,
@@ -146,7 +153,7 @@ export function PhotoCropper({
           />
         </div>
         <p className="text-center text-xs text-[#545C56]">
-          Drag to center your face inside the guide.
+          Drag to center the face inside the guide.
         </p>
       </div>
 

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { handleAuthError, requireOrgAccess } from "@/lib/auth/session";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
 import { generateOpaqueToken, hashToken } from "@/lib/security/tokens";
-import { getPublicEnv } from "@/lib/env";
+import { getAppUrl } from "@/lib/env";
 import { sendTransactionalEmail } from "@/lib/email/delivery";
 
 const bulkInviteSchema = z.object({
@@ -43,7 +43,7 @@ export async function POST(
       );
     }
 
-    const { appUrl } = getPublicEnv();
+    const appUrl = getAppUrl(request);
 
     if (parsed.data.action === "bulk_invite") {
       let query = supabase

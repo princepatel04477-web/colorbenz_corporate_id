@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { handleAuthError, requireOrgAccess } from "@/lib/auth/session";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { isPlainPathSegment } from "@/lib/storage/objects";
 
 const ALLOWED_BUCKETS = new Set([
   "template-artwork",
@@ -22,7 +23,7 @@ export async function GET(
       return NextResponse.json({ error: "Invalid storage bucket." }, { status: 400 });
     }
 
-    if (!path || path.length < 2) {
+    if (!path || path.length < 2 || !path.every(isPlainPathSegment)) {
       return NextResponse.json({ error: "Invalid file path." }, { status: 400 });
     }
 

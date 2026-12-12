@@ -128,6 +128,8 @@ export function PrintQueueClient({
       setSelectedIds(new Set());
       await refreshQueue();
       setNotice(`Print batch ${data.batch.batch_code} sheet PDF generated.`);
+    } catch {
+      setError("Could not reach the server. Check your connection and try again.");
     } finally {
       setBusy(false);
     }
@@ -142,10 +144,15 @@ export function PrintQueueClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ batchId, status: "printed" }),
       });
-      if (res.ok) {
-        await refreshQueue();
-        setNotice("Batch and included cards marked as printed.");
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setError(data.error || "Could not mark the batch as printed.");
+        return;
       }
+      await refreshQueue();
+      setNotice("Batch and included cards marked as printed.");
+    } catch {
+      setError("Could not reach the server. Check your connection and try again.");
     } finally {
       setBusy(false);
     }
@@ -181,6 +188,8 @@ export function PrintQueueClient({
           ? "Replacement card created using approved photo and queued for print."
           : `Resubmission invite created for new photo: ${data.inviteUrl}`
       );
+    } catch {
+      setError("Could not reach the server. Check your connection and try again.");
     } finally {
       setBusy(false);
     }

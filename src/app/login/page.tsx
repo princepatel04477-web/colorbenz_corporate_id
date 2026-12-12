@@ -3,57 +3,51 @@
 import React, { useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense } from "react";
-import { createSupabaseBrowserClient } from "@/lib/supabase/client";
 
 function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const nextPath = searchParams.get("next") || "/";
+  // Only allow same-site relative redirects after sign-in.
+  const safeNext =
+    nextPath.startsWith("/") && !nextPath.startsWith("//") ? nextPath : "/";
 
-  const [mode, setMode] = useState<"signin" | "signup">("signin");
+  const [mode, setMode] = useState<"signin" | "setup">("signin");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [fullName, setFullName] = useState("");
+  const [setupCode, setSetupCode] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-
+  
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setLoading(true);
     setError(null);
-    setNotice(null);
 
     try {
-      const supabase = createSupabaseBrowserClient();
-      if (mode === "signin") {
-        const { error: signInError } = await supabase.auth.signInWithPassword({
+      const endpoint = mode === "signin" ? "/api/auth/sign-in" : "/api/auth/setup";
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
           email: email.trim(),
           password,
-        });
-        if (signInError) {
-          setError(signInError.message);
-          return;
-        }
-        router.push(nextPath);
-        router.refresh();
-      } else {
-        const { error: signUpError } = await supabase.auth.signUp({
-          email: email.trim(),
-          password,
-          options: {
-            data: { full_name: fullName.trim() },
-          },
-        });
-        if (signUpError) {
-          setError(signUpError.message);
-          return;
-        }
-        setNotice(
-          "Account created. If email confirmation is enabled on your Supabase instance, check your inbox, otherwise sign in now."
-        );
-        setMode("signin");
+          ...(mode === "setup" ? { fullName: fullName.trim(), setupCode } : {}),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(data.error || "Authentication failed.");
+        return;
       }
+      if (data.signedIn === false) {
+        setMode("signin");
+        setError("Your account is ready. Sign in with your new password.");
+        return;
+      }
+      router.push(safeNext);
+      router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Authentication failed.");
     } finally {
@@ -96,18 +90,24 @@ function LoginForm() {
           <button
             type="button"
             onClick={() => {
-              setMode("signup");
+              setMode("setup");
               setError(null);
             }}
             className={`min-h-[38px] rounded text-sm font-medium transition-colors ${
-              mode === "signup"
+              mode === "setup"
                 ? "bg-white text-[#1B201C] border border-[#D8DED7]"
                 : "text-[#545C56] hover:text-[#1B201C]"
             }`}
           >
-            Create account
+            First-time setup
           </button>
         </div>
+
+        <p className="mb-4 text-xs text-[#545C56]">
+          {mode === "signin"
+            ? "Company admins get their login from Colorbenz or from an invitation link."
+            : "Only for the first Colorbenz admin. You need the setup code from the server configuration."}
+        </p>
 
         {error && (
           <div
@@ -118,14 +118,29 @@ function LoginForm() {
           </div>
         )}
 
-        {notice && (
-          <div className="mb-4 rounded-md border border-[#22C55E]/40 bg-[#DCFCE7] px-3 py-2.5 text-sm text-[#166534]">
-            {notice}
-          </div>
-        )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
-          {mode === "signup" && (
+          {mode === "setup" && (
+            <div>
+              <label
+                htmlFor="setup-code"
+                className="mb-1.5 block text-sm font-medium text-[#1B201C]"
+              >
+                Setup code
+              </label>
+              <input
+                id="setup-code"
+                type="password"
+                required
+                autoComplete="off"
+                value={setupCode}
+                onChange={(e) => setSetupCode(e.target.value)}
+                className="min-h-[44px] w-full rounded-md border border-[#D8DED7] bg-white px-3 text-sm text-[#1B201C] focus:border-[#23563F] focus:outline-none"
+              />
+            </div>
+          )}
+
+          {mode === "setup" && (
             <div>
               <label
                 htmlFor="full-name"
@@ -175,7 +190,7 @@ function LoginForm() {
               id="password"
               type="password"
               required
-              minLength={6}
+              minLength={mode === "setup" ? 8 : 1}
               autoComplete={mode === "signin" ? "current-password" : "new-password"}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
@@ -193,7 +208,7 @@ function LoginForm() {
               ? "Working..."
               : mode === "signin"
                 ? "Sign in"
-                : "Create account"}
+                : "Create admin account"}
           </button>
         </form>
       </div>

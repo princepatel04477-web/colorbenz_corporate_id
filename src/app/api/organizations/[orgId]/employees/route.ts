@@ -12,7 +12,10 @@ export async function GET(
     await requireOrgAccess(orgId);
 
     const { searchParams } = new URL(request.url);
-    const search = searchParams.get("q")?.trim() ?? "";
+    // These characters have a meaning in the filter below, so drop them.
+    const search = (searchParams.get("q") ?? "")
+      .replace(/[,()%*\\"]/g, " ")
+      .trim();
 
     const supabase = await createSupabaseServerClient();
     let query = supabase

@@ -5,7 +5,8 @@ import {
   validateInviteToken,
 } from "@/lib/invites/validate";
 import { createSupabaseAdminClient } from "@/lib/supabase/server";
-import { processPendingJobs } from "@/lib/jobs/worker";
+import { isEmployeeFilePath } from "@/lib/storage/objects";
+import { runReviewAndRender, saveSubmission } from "@/lib/cards/submissions";
 
 const submitSchema = z.object({
   fields: z.record(z.string(), z.string().optional()).default({}),
@@ -33,7 +34,7 @@ export async function POST(
     );
   }
 
-  const body = await request.json();
+  const body = await request.json().catch(() => ({}));
   const parsed = submitSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json(
@@ -42,8 +43,12 @@ export async function POST(
     );
   }
 
-  const expectedPrefix = `${result.invite.organization_id}/${result.invite.employee_id}/`;
-  if (!parsed.data.cropped_photo_path.startsWith(expectedPrefix)) {
+  const { organization_id: orgId, employee_id: employeeId } = result.invite;
+  const originalPath = parsed.data.photo_path || parsed.data.cropped_photo_path;
+  if (
+    !isEmployeeFilePath(parsed.data.cropped_photo_path, orgId, employeeId) ||
+    !isEmployeeFilePath(originalPath, orgId, employeeId)
+  ) {
     return NextResponse.json(
       { error: "Photo path does not belong to this employee invite." },
       { status: 403 }
@@ -77,52 +82,55 @@ export async function POST(
   const admin = createSupabaseAdminClient();
   const nowIso = new Date().toISOString();
 
-  // Create submission pinned to invite.template_version_id
-  const { data: submission, error: subErr } = await admin
-    .from("submissions")
-    .insert({
-      organization_id: result.invite.organization_id,
-      employee_id: result.invite.employee_id,
-      invite_id: result.invite.id,
-      template_version_id: result.invite.template_version_id,
-      status: "in_review",
-      submitted_fields: lockCheck.mergedFields,
-      photo_path: parsed.data.photo_path || parsed.data.cropped_photo_path,
-      cropped_photo_path: parsed.data.cropped_photo_path,
-      correction_reasons: [],
-      submitted_at: nowIso,
-    })
-    .select("*")
-    .single();
-
-  if (subErr || !submission) {
+  // Close the invite first, so sending the form twice makes one submission.
+  const { data: claimed, error: claimError } = await admin
+    .from("invites")
+    .update({ status: "used", used_at: nowIso })
+    .eq("id", result.invite.id)
+    .eq("status", "active")
+    .select("id")
+    .maybeSingle();
+  if (claimError) {
     return NextResponse.json(
-      { error: subErr?.message ?? "Failed to save submission." },
+      { error: "Could not send your details. Please try again." },
+      { status: 503 }
+    );
+  }
+  if (!claimed) {
+    return NextResponse.json(
+      {
+        error: "Your card details have already been submitted with this link.",
+        reason: "used",
+      },
+      { status: 409 }
+    );
+  }
+
+  // Create submission pinned to invite.template_version_id and queue its review
+  let submission;
+  try {
+    submission = await saveSubmission({
+      organizationId: result.invite.organization_id,
+      employeeId: result.invite.employee_id,
+      inviteId: result.invite.id,
+      templateVersionId: result.invite.template_version_id,
+      fields: lockCheck.mergedFields,
+      photoPath: originalPath,
+      croppedPhotoPath: parsed.data.cropped_photo_path,
+    });
+  } catch (err) {
+    // Nothing was saved, so let the employee use the link again.
+    await admin
+      .from("invites")
+      .update({ status: "active", used_at: null })
+      .eq("id", result.invite.id);
+    return NextResponse.json(
+      { error: err instanceof Error ? err.message : "Failed to save submission." },
       { status: 400 }
     );
   }
 
-  // Close the invite once submission succeeds
-  await admin
-    .from("invites")
-    .update({ status: "used", used_at: nowIso })
-    .eq("id", result.invite.id);
-
-  // Enqueue durable review job (idempotent per submission)
-  await admin.from("review_jobs").upsert(
-    {
-      organization_id: result.invite.organization_id,
-      submission_id: submission.id,
-      job_type: "review",
-      idempotency_key: `review:${submission.id}`,
-      status: "queued",
-      run_after: nowIso,
-    },
-    { onConflict: "idempotency_key", ignoreDuplicates: true }
-  );
-
-  // Trigger worker inline (safe & idempotent) so review + PDF render run immediately
-  await processPendingJobs(4).catch(() => null);
+  await runReviewAndRender();
 
   return NextResponse.json({ submission }, { status: 201 });
 }

@@ -6,6 +6,7 @@ export type SemanticStatus =
   | "pending"
   | "invited"
   | "accepted"
+  | "submitted"
   | "in_review"
   | "needs_correction"
   | "action_required"
@@ -53,6 +54,13 @@ const STATUS_STYLES: Record<
     text: "text-[#92400E]",
     dot: "bg-[#92400E]",
     label: "In review",
+  },
+  submitted: {
+    bg: "bg-[#FEF3C7]",
+    border: "border-[#F59E0B]/40",
+    text: "text-[#92400E]",
+    dot: "bg-[#92400E]",
+    label: "Waiting for template",
   },
   pending: {
     bg: "bg-[#FEF3C7]",

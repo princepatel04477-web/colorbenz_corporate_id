@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { validateInviteToken } from "@/lib/invites/validate";
 import { createSupabaseAdminClient } from "@/lib/supabase/server";
+import { isEmployeeFilePath } from "@/lib/storage/objects";
+import { pngProblem } from "@/lib/images/png";
 
 const ALLOWED_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
 const MAX_BYTES = 10 * 1024 * 1024;
@@ -17,9 +19,14 @@ export async function GET(
 
   const { searchParams } = new URL(request.url);
   const path = searchParams.get("path") ?? "";
-  const expectedPrefix = `${result.invite.organization_id}/${result.invite.employee_id}/`;
 
-  if (!path.startsWith(expectedPrefix)) {
+  if (
+    !isEmployeeFilePath(
+      path,
+      result.invite.organization_id,
+      result.invite.employee_id
+    )
+  ) {
     return NextResponse.json({ error: "Forbidden photo path." }, { status: 403 });
   }
 
@@ -81,15 +88,22 @@ export async function POST(
     );
   }
 
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  // Cards are made from the cropped photo, and can only print a PNG.
+  if (kind === "cropped" && pngProblem(bytes)) {
+    return NextResponse.json(
+      { error: "The photo could not be read. Choose it again." },
+      { status: 400 }
+    );
+  }
+
   const ext = file.type === "image/jpeg" ? "jpg" : file.type === "image/webp" ? "webp" : "png";
   const objectPath = `${result.invite.organization_id}/${result.invite.employee_id}/${result.invite.id}-${kind}-${Date.now()}.${ext}`;
 
   const admin = createSupabaseAdminClient();
-  const arrayBuffer = await file.arrayBuffer();
-
   const { error } = await admin.storage
     .from("employee-photos")
-    .upload(objectPath, arrayBuffer, {
+    .upload(objectPath, bytes, {
       contentType: file.type,
       upsert: false,
     });

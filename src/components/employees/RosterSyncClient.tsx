@@ -47,6 +47,8 @@ export function RosterSyncClient({
         return;
       }
       setPreview(data.preview);
+    } catch {
+      setError("Could not reach the server. Check your connection and try again.");
     } finally {
       setBusy(false);
     }
@@ -77,7 +79,19 @@ export function RosterSyncClient({
       setNotice(
         `Sync applied: ${data.summary.new_hire} new hires, ${data.summary.printed_field_change} printed changes, ${data.summary.other_field_change} non-print updates, ${data.summary.explicit_deactivation} deactivations.`
       );
+      const failed: Array<{ staff_id: string; message: string }> =
+        data.failed ?? [];
+      if (failed.length > 0) {
+        setError(
+          `${failed.length} problem(s): ${failed
+            .slice(0, 5)
+            .map((f) => `${f.staff_id}: ${f.message}`)
+            .join(" · ")}`
+        );
+      }
       setPreview(null);
+    } catch {
+      setError("Could not reach the server. Check your connection and try again.");
     } finally {
       setBusy(false);
     }
@@ -110,6 +124,8 @@ export function RosterSyncClient({
           `Processed ${data.eligibleCount} active invite(s) (${data.remindersSent} reminder email(s) sent).`
         );
       }
+    } catch {
+      setError("Could not reach the server. Check your connection and try again.");
     } finally {
       setBusy(false);
     }

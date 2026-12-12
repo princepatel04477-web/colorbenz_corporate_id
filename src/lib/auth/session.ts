@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
-import { createSupabaseAdminClient, createSupabaseServerClient } from "@/lib/supabase/server";
-import { getServerEnv } from "@/lib/env";
+import { createSupabaseServerClient } from "@/lib/supabase/server";
 import {
   AuthorizationError,
   canAccessOrganization,
@@ -30,27 +29,9 @@ export async function getAuthContext(): Promise<AuthContext | null> {
     .eq("id", user.id)
     .maybeSingle();
 
-  let isPlatformAdmin = Boolean(profile?.is_platform_admin);
-
-  // Bootstrap platform admin if configured in COLORBENZ_PLATFORM_ADMIN_EMAILS
-  if (!isPlatformAdmin && user.email) {
-    const { platformAdminEmails } = getServerEnv();
-    if (platformAdminEmails.includes(user.email.toLowerCase())) {
-      const adminClient = createSupabaseAdminClient();
-      await adminClient
-        .from("profiles")
-        .upsert(
-          {
-            id: user.id,
-            email: user.email.toLowerCase(),
-            full_name: profile?.full_name || user.user_metadata?.full_name || "",
-            is_platform_admin: true,
-          },
-          { onConflict: "id" }
-        );
-      isPlatformAdmin = true;
-    }
-  }
+  // Admin rights come only from the profile. They are granted on the Staff page
+  // or by first-time setup, never by matching an email address at sign-in.
+  const isPlatformAdmin = Boolean(profile?.is_platform_admin);
 
   const { data: membershipRows } = await supabase
     .from("organization_memberships")

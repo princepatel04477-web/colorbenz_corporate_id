@@ -16,6 +16,7 @@ function LoginForm() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [fullName, setFullName] = useState("");
+  const [setupCode, setSetupCode] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   
@@ -32,7 +33,7 @@ function LoginForm() {
         body: JSON.stringify({
           email: email.trim(),
           password,
-          ...(mode === "setup" ? { fullName: fullName.trim() } : {}),
+          ...(mode === "setup" ? { fullName: fullName.trim(), setupCode } : {}),
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -100,7 +101,7 @@ function LoginForm() {
         <p className="mb-4 text-xs text-[#545C56]">
           {mode === "signin"
             ? "Company admins get their login from Colorbenz or from an invitation link."
-            : "Only for Colorbenz admins listed in the server configuration, the first time they sign in."}
+            : "Only for the first Colorbenz admin. You need the setup code from the server configuration."}
         </p>
 
         {error && (
@@ -114,6 +115,26 @@ function LoginForm() {
 
 
         <form onSubmit={handleSubmit} className="space-y-4">
+          {mode === "setup" && (
+            <div>
+              <label
+                htmlFor="setup-code"
+                className="mb-1.5 block text-sm font-medium text-[#1B201C]"
+              >
+                Setup code
+              </label>
+              <input
+                id="setup-code"
+                type="password"
+                required
+                autoComplete="off"
+                value={setupCode}
+                onChange={(e) => setSetupCode(e.target.value)}
+                className="min-h-[44px] w-full rounded-md border border-[#D8DED7] bg-white px-3 text-sm text-[#1B201C] focus:border-[#23563F] focus:outline-none"
+              />
+            </div>
+          )}
+
           {mode === "setup" && (
             <div>
               <label

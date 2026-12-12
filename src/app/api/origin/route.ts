@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { secretsMatch } from "@/lib/security/tokens";
 import { ORIGIN_KV_KEY, forgetSupabaseOrigin, getConfigKV } from "@/lib/supabase/origin";
 
 /**
@@ -7,16 +8,6 @@ import { ORIGIN_KV_KEY, forgetSupabaseOrigin, getConfigKV } from "@/lib/supabase
  * Protected by REGISTER_SECRET; only *.trycloudflare.com addresses are accepted.
  */
 const ORIGIN_OK = /^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/;
-
-function secretsMatch(given: string, want: string) {
-  const enc = new TextEncoder();
-  const a = enc.encode(given);
-  const b = enc.encode(want);
-  if (!b.length || a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
-  return diff === 0;
-}
 
 export async function POST(request: Request) {
   if (!secretsMatch(request.headers.get("x-register-secret") ?? "", process.env.REGISTER_SECRET ?? "")) {

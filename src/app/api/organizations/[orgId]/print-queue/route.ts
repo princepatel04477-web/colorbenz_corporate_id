@@ -7,10 +7,26 @@ import {
   renderPrintSheetPdf,
   type SheetLayoutConfig,
 } from "@/lib/pdf/sheet-layout";
+import { cardValues } from "@/lib/cards/values";
+import {
+  downloadFile,
+  isEmployeeFilePath,
+  type StoredFile,
+  uploadFile,
+} from "@/lib/storage/objects";
 import type { TemplateFieldConfig } from "@/lib/templates/schema";
 
+/** A Worker has 128 MB of memory, and every card holds a full-size photo. */
+const MAX_CARDS_PER_BATCH = 24;
+
 const createBatchSchema = z.object({
-  cardIds: z.array(z.string().uuid()).min(1, "Select at least one card."),
+  cardIds: z
+    .array(z.string().uuid())
+    .min(1, "Select at least one card.")
+    .max(
+      MAX_CARDS_PER_BATCH,
+      `Select ${MAX_CARDS_PER_BATCH} cards or fewer for one print batch.`
+    ),
   layout: z
     .object({
       page_width_mm: z.number().min(50).max(1000).default(210),
@@ -88,12 +104,15 @@ export async function POST(
       parsed.data.layout ?? DEFAULT_A4_SHEET_LAYOUT;
 
     const admin = createSupabaseAdminClient();
-    const { data: cards } = await admin
+    const { data: cards, error: cardsError } = await admin
       .from("issued_cards")
       .select("*, employees(*), submissions(*), template_versions(*)")
       .eq("organization_id", orgId)
       .in("id", parsed.data.cardIds);
 
+    if (cardsError) {
+      return NextResponse.json({ error: cardsError.message }, { status: 503 });
+    }
     if (!cards || cards.length === 0) {
       return NextResponse.json(
         { error: "No matching cards found in this organization." },
@@ -101,52 +120,52 @@ export async function POST(
       );
     }
 
+    // Cards usually share a template, so read each artwork file once.
+    const artwork = new Map<string, Promise<StoredFile | null>>();
     const renderInputs = [];
     for (const card of cards) {
       const emp = card.employees;
       const tpl = card.template_versions;
       const sub = card.submissions;
-      if (!emp || !tpl) continue;
+      const name = emp?.full_name ?? card.card_number;
+      const refuse = (reason: string) =>
+        NextResponse.json({ error: `${name}: ${reason}` }, { status: 409 });
+      if (!emp || !tpl) return refuse("the card's details are missing.");
 
-      let frontArt: Uint8Array | null = null;
-      let photoBytes: Uint8Array | null = null;
-      let photoMime: string | null = null;
-
-      if (tpl.front_artwork_path) {
-        const { data } = await admin.storage
-          .from("template-artwork")
-          .download(tpl.front_artwork_path);
-        if (data) frontArt = new Uint8Array(await data.arrayBuffer());
-      }
-      const pPath = sub?.cropped_photo_path || sub?.photo_path;
-      if (pPath) {
-        const { data } = await admin.storage
-          .from("employee-photos")
-          .download(pPath);
-        if (data) {
-          photoBytes = new Uint8Array(await data.arrayBuffer());
-          photoMime = data.type || "image/png";
+      const fields = (tpl.fields_schema ?? []) as TemplateFieldConfig[];
+      let frontArt: StoredFile | null = null;
+      const artPath: string | null = tpl.front_artwork_path;
+      if (artPath) {
+        let file = artwork.get(artPath);
+        if (!file) {
+          file = downloadFile(admin, "template-artwork", artPath);
+          artwork.set(artPath, file);
         }
+        frontArt = await file;
+        if (!frontArt) return refuse("the card artwork is missing.");
+      }
+
+      let photo: StoredFile | null = null;
+      const photoPath = sub?.cropped_photo_path || sub?.photo_path;
+      if (photoPath && isEmployeeFilePath(photoPath, orgId, card.employee_id)) {
+        photo = await downloadFile(admin, "employee-photos", photoPath);
+      }
+      if (
+        !photo &&
+        fields.some((f) => f.type === "photo" && f.side === "front" && f.required)
+      ) {
+        return refuse("the photo is missing. Add it again.");
       }
 
       renderInputs.push({
         side: "front" as const,
         widthMm: Number(tpl.width_mm),
         heightMm: Number(tpl.height_mm),
-        artworkBytes: frontArt,
-        fields: (tpl.fields_schema ?? []) as TemplateFieldConfig[],
-        values: {
-          full_name: emp.full_name,
-          display_name:
-            sub?.submitted_fields?.display_name ||
-            emp.display_name ||
-            emp.full_name,
-          staff_id: emp.staff_id,
-          department: emp.department || "",
-          job_title: emp.job_title || "",
-        },
-        photoBytes,
-        photoMimeType: photoMime,
+        artworkBytes: frontArt?.bytes ?? null,
+        fields,
+        values: cardValues(fields, emp, sub?.submitted_fields),
+        photoBytes: photo?.bytes ?? null,
+        photoMimeType: photo?.type ?? null,
       });
     }
 
@@ -156,10 +175,13 @@ export async function POST(
       .toUpperCase()}`;
     const sheetPath = `${orgId}/batches/${batchCode}.pdf`;
 
-    await admin.storage.from("issued-cards-pdf").upload(sheetPath, sheetPdf, {
-      contentType: "application/pdf",
-      upsert: true,
-    });
+    await uploadFile(
+      admin,
+      "issued-cards-pdf",
+      sheetPath,
+      sheetPdf,
+      "application/pdf"
+    );
 
     const { data: batch, error: batchErr } = await admin
       .from("print_batches")
@@ -181,7 +203,7 @@ export async function POST(
       );
     }
 
-    await admin.from("print_batch_items").insert(
+    const { error: itemsError } = await admin.from("print_batch_items").insert(
       cards.map((c) => ({
         organization_id: orgId,
         batch_id: batch.id,
@@ -189,6 +211,11 @@ export async function POST(
         status: "queued",
       }))
     );
+    if (itemsError) {
+      // A batch without its cards could never be marked as printed.
+      await admin.from("print_batches").delete().eq("id", batch.id);
+      return NextResponse.json({ error: itemsError.message }, { status: 400 });
+    }
 
     return NextResponse.json({ batch }, { status: 201 });
   } catch (err) {
@@ -241,12 +268,18 @@ export async function PATCH(
 
     const cardIds = (items ?? []).map((i) => i.issued_card_id);
     if (cardIds.length > 0 && parsed.data.status === "printed") {
-      await supabase
+      const { error: printedError } = await supabase
         .from("issued_cards")
         .update({ status: "printed" })
         .in("id", cardIds)
         .eq("organization_id", orgId)
         .eq("status", "queued");
+      if (printedError) {
+        return NextResponse.json(
+          { error: "The cards could not be marked as printed. Try again." },
+          { status: 503 }
+        );
+      }
     }
 
     return NextResponse.json({ batch });

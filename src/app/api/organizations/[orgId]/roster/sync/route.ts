@@ -119,11 +119,16 @@ export async function POST(
       action: string;
     }> = [];
 
+    // One row failing must not stop the rest, but it must be reported.
+    const failed: Array<{ staff_id: string; message: string }> = [];
+    const fail = (staffId: string, message: string) =>
+      failed.push({ staff_id: staffId, message });
+
     for (const item of preview.items) {
       const r = item.row;
 
       if (item.classification === "new_hire") {
-        const { data: created } = await admin
+        const { data: created, error: createError } = await admin
           .from("employees")
           .insert({
             organization_id: orgId,
@@ -138,14 +143,18 @@ export async function POST(
           .select("id")
           .single();
 
+        if (createError || !created) {
+          fail(r.staff_id, createError?.message ?? "Could not add this employee.");
+          continue;
+        }
+
         let actionDesc = "created_employee";
         if (
-          created &&
           parsed.data.inviteNewHires &&
           org?.active_template_version_id
         ) {
           const rawToken = generateOpaqueToken(32);
-          await admin.from("invites").insert({
+          const { error: inviteError } = await admin.from("invites").insert({
             organization_id: orgId,
             employee_id: created.id,
             template_version_id: org.active_template_version_id,
@@ -157,7 +166,11 @@ export async function POST(
             ).toISOString(),
             created_by: ctx.userId,
           });
-          actionDesc = "created_employee_and_invited";
+          if (inviteError) {
+            fail(r.staff_id, "Added, but their link could not be created.");
+          } else {
+            actionDesc = "created_employee_and_invited";
+          }
         }
         appliedActions.push({
           staff_id: r.staff_id,
@@ -168,7 +181,7 @@ export async function POST(
         item.classification === "printed_field_change" &&
         item.existingEmployeeId
       ) {
-        await admin
+        const { error: updateError } = await admin
           .from("employees")
           .update({
             full_name: r.full_name,
@@ -181,6 +194,11 @@ export async function POST(
           .eq("id", item.existingEmployeeId)
           .eq("organization_id", orgId);
 
+        if (updateError) {
+          fail(r.staff_id, updateError.message);
+          continue;
+        }
+
         let actionDesc = "updated_printed_fields";
         if (org?.active_template_version_id) {
           const repl = await issueReplacementForEmployee({
@@ -188,7 +206,16 @@ export async function POST(
             employeeId: item.existingEmployeeId,
             reason: `Printed field updated (${item.changedFields.join(", ")})`,
             requestedByUserId: ctx.userId,
-          }).catch(() => null);
+            changedFields: item.changedFields,
+          }).catch((err: unknown) => {
+            fail(
+              r.staff_id,
+              `Details updated, but the new card was not made: ${
+                err instanceof Error ? err.message : "unknown error"
+              }`
+            );
+            return null;
+          });
           if (repl) {
             actionDesc = `updated_and_${repl.mode}`;
           }
@@ -203,7 +230,7 @@ export async function POST(
         item.existingEmployeeId
       ) {
         // Non-print changes do NOT trigger replacements
-        await admin
+        const { error: updateError } = await admin
           .from("employees")
           .update({
             email: r.email,
@@ -211,6 +238,10 @@ export async function POST(
           })
           .eq("id", item.existingEmployeeId)
           .eq("organization_id", orgId);
+        if (updateError) {
+          fail(r.staff_id, updateError.message);
+          continue;
+        }
 
         appliedActions.push({
           staff_id: r.staff_id,
@@ -222,11 +253,15 @@ export async function POST(
         item.existingEmployeeId
       ) {
         // Mark employee inactive internally
-        await admin
+        const { error: updateError } = await admin
           .from("employees")
           .update({ status: "inactive" })
           .eq("id", item.existingEmployeeId)
           .eq("organization_id", orgId);
+        if (updateError) {
+          fail(r.staff_id, updateError.message);
+          continue;
+        }
 
         // Close outstanding active invites
         await admin
@@ -286,6 +321,7 @@ export async function POST(
       applied: true,
       summary: preview.counts,
       appliedActions,
+      failed,
     });
   } catch (err) {
     return handleAuthError(err);

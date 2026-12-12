@@ -76,12 +76,12 @@ export async function POST(request: Request) {
     if (promoteError) throw new Error(promoteError.message);
 
     const supabase = await createSupabaseServerClient();
-    await supabase.auth.signInWithPassword({
+    const { error: signInError } = await supabase.auth.signInWithPassword({
       email: parsed.data.email,
       password: parsed.data.password,
     });
 
-    return NextResponse.json({ ok: true }, { status: 201 });
+    return NextResponse.json({ ok: true, signedIn: !signInError }, { status: 201 });
   } catch (err) {
     const status = err instanceof AccountError ? err.status : 500;
     return NextResponse.json(

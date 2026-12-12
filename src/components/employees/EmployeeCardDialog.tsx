@@ -394,6 +394,12 @@ export function EmployeeCardDialog({
                     setError(null);
                   }}
                   onRetake={() => setRawImage(null)}
+                  onUnreadable={() => {
+                    setRawImage(null);
+                    setError(
+                      "This photo could not be opened. Choose a JPG or PNG photo."
+                    );
+                  }}
                 />
               ) : (
                 <div className="flex items-center gap-4">

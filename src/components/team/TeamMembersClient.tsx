@@ -204,7 +204,7 @@ export function TeamMembersClient({
 
           <p className="mb-4 text-xs text-[#545C56]">
             {mode === "create"
-              ? "Creates their login now with a password you set. If they already have a Colorbenz account, they just get access to this company."
+              ? "Creates their login now with a password you set. If they already have a Colorbenz account, use Invite by link instead."
               : "Creates a private link where they set their own password. It is emailed when email delivery is configured."}
           </p>
 
@@ -251,9 +251,6 @@ export function TeamMembersClient({
                   placeholder="At least 8 characters"
                   className={`${inputClass} font-mono-id`}
                 />
-                <p className="mt-1 text-xs text-[#545C56]">
-                  Not needed if they already have an account.
-                </p>
               </div>
             )}
 

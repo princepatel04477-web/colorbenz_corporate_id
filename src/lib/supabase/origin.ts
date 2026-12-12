@@ -70,10 +70,17 @@ export const supabaseFetch: typeof fetch = async (input, init) => {
       ? origin + url.slice(SUPABASE_PLACEHOLDER_URL.length)
       : url;
 
-  const res =
-    input instanceof Request
-      ? await fetch(new Request(rewrite(input.url), input), init)
-      : await fetch(rewrite(input instanceof URL ? input.toString() : input), init);
+  let res: Response;
+  try {
+    res =
+      input instanceof Request
+        ? await fetch(new Request(rewrite(input.url), input), init)
+        : await fetch(rewrite(input instanceof URL ? input.toString() : input), init);
+  } catch (err) {
+    // The address may be dead. Look it up again next time.
+    forgetSupabaseOrigin();
+    throw err;
+  }
 
   if (TUNNEL_DOWN.has(res.status)) forgetSupabaseOrigin();
   return res;

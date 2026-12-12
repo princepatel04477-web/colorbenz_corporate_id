@@ -86,6 +86,21 @@ export async function POST(
     const supabase = await createSupabaseServerClient();
     let templateId = parsed.data.template_id;
 
+    if (templateId) {
+      const { data: template } = await supabase
+        .from("templates")
+        .select("id")
+        .eq("id", templateId)
+        .eq("organization_id", orgId)
+        .maybeSingle();
+      if (!template) {
+        return NextResponse.json(
+          { error: "Template not found for this company." },
+          { status: 404 }
+        );
+      }
+    }
+
     if (!templateId) {
       const { data: createdTemplate, error: tplErr } = await supabase
         .from("templates")

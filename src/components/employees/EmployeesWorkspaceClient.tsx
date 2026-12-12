@@ -143,10 +143,17 @@ export function EmployeesWorkspaceClient({
         `/api/organizations/${organizationId}/employees/${emp.id}/invites`
       );
       const data = await res.json();
-      if (res.ok && selectedIdRef.current === emp.id) {
-        setInvites(data.invites ?? []);
-        setSubmissions(data.submissions ?? []);
-        setIssuedCards(data.issuedCards ?? []);
+      if (selectedIdRef.current !== emp.id) return;
+      if (!res.ok) {
+        setInviteError(data.error || "Could not load this employee's history.");
+        return;
+      }
+      setInvites(data.invites ?? []);
+      setSubmissions(data.submissions ?? []);
+      setIssuedCards(data.issuedCards ?? []);
+    } catch {
+      if (selectedIdRef.current === emp.id) {
+        setInviteError("Could not load this employee's history. Try again.");
       }
     } finally {
       setLoadingDetails(false);
@@ -188,6 +195,8 @@ export function EmployeesWorkspaceClient({
             : e
         )
       );
+    } catch {
+      setInviteError("Could not reach the server. Check your connection and try again.");
     } finally {
       setInviteBusy(false);
     }
@@ -206,12 +215,17 @@ export function EmployeesWorkspaceClient({
           body: JSON.stringify({ inviteId }),
         }
       );
-      if (res.ok) {
-        setInvites((prev) =>
-          prev.map((i) => (i.id === inviteId ? { ...i, status: "revoked" } : i))
-        );
-        setGeneratedInviteUrl(null);
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setInviteError(data.error || "Could not cancel the link.");
+        return;
       }
+      setInvites((prev) =>
+        prev.map((i) => (i.id === inviteId ? { ...i, status: "revoked" } : i))
+      );
+      setGeneratedInviteUrl(null);
+    } catch {
+      setInviteError("Could not reach the server. Check your connection and try again.");
     } finally {
       setInviteBusy(false);
     }

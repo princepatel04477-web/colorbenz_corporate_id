@@ -2,6 +2,8 @@ import {
   computeAutoFitFontSize,
   type TemplateFieldConfig,
 } from "../templates/schema";
+import { readPngInfo } from "../images/png";
+import { unprintableCharacters } from "../pdf/text";
 import type { RosterEmployeeValues } from "../invites/locked-fields";
 
 export interface CorrectionReason {
@@ -22,24 +24,6 @@ export interface DeterministicCheckResult {
   passed: boolean;
   reasons: CorrectionReason[];
   needsAdminAction: boolean;
-}
-
-function readPngDimensions(bytes: Uint8Array): { width: number; height: number } | null {
-  if (bytes.length < 24) return null;
-  // PNG signature: 89 50 4E 47 0D 0A 1A 0A
-  if (
-    bytes[0] !== 0x89 ||
-    bytes[1] !== 0x50 ||
-    bytes[2] !== 0x4e ||
-    bytes[3] !== 0x47
-  ) {
-    return null;
-  }
-  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  return {
-    width: view.getUint32(16, false),
-    height: view.getUint32(20, false),
-  };
 }
 
 export function runDeterministicChecks(
@@ -95,6 +79,20 @@ export function runDeterministicChecks(
       needsAdminAction = true;
     }
 
+    const unprintable = unprintableCharacters(value);
+    if (unprintable.length) {
+      reasons.push({
+        code: "UNPRINTABLE_TEXT",
+        field: field.key,
+        message: `${field.label} has characters the card cannot print: ${unprintable
+          .slice(0, 5)
+          .join(" ")}. Use English letters.`,
+      });
+      if (field.locked_to_roster) {
+        needsAdminAction = true;
+      }
+    }
+
     if (value) {
       const fit = computeAutoFitFontSize(value, field);
       if (fit.overflows) {
@@ -112,16 +110,15 @@ export function runDeterministicChecks(
 
   // Photo file & resolution checks
   if (input.photoBytes && input.photoBytes.length > 0) {
-    const allowedMimes = new Set(["image/png", "image/jpeg", "image/webp"]);
-    if (input.photoMimeType && !allowedMimes.has(input.photoMimeType)) {
+    // The cropper always saves a PNG, and cards can only print PNG.
+    const pngDims = readPngInfo(input.photoBytes);
+    if (!pngDims) {
       reasons.push({
         code: "PHOTO_INVALID_FORMAT",
         field: "photo",
-        message: "Photo must be a PNG, JPEG, or WebP image.",
+        message: "The photo could not be read. Choose and crop it again.",
       });
     }
-
-    const pngDims = readPngDimensions(input.photoBytes);
     if (pngDims && (pngDims.width < 200 || pngDims.height < 200)) {
       reasons.push({
         code: "PHOTO_LOW_RESOLUTION",

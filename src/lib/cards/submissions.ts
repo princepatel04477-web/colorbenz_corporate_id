@@ -44,21 +44,30 @@ export async function saveSubmission(input: SaveSubmissionInput) {
 
   // Reuse a submission that is still waiting for a template, so publishing one
   // never makes two cards for the same person.
-  const { data: waiting } = await admin
-    .from("submissions")
-    .select("id")
-    .eq("organization_id", input.organizationId)
-    .eq("employee_id", input.employeeId)
-    .eq("status", "submitted")
-    .is("template_version_id", null)
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
+  async function write() {
+    const { data: waiting, error: waitingError } = await admin
+      .from("submissions")
+      .select("id")
+      .eq("organization_id", input.organizationId)
+      .eq("employee_id", input.employeeId)
+      .eq("status", "submitted")
+      .is("template_version_id", null)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (waitingError) throw new Error(waitingError.message);
 
-  const write = waiting
-    ? admin.from("submissions").update(values).eq("id", waiting.id)
-    : admin.from("submissions").insert(values);
-  const { data: submission, error } = await write.select("*").single();
+    const query = waiting
+      ? admin.from("submissions").update(values).eq("id", waiting.id)
+      : admin.from("submissions").insert(values);
+    return query.select("*").single();
+  }
+
+  let { data: submission, error } = await write();
+  // 23505: someone else saved this employee at the same moment. Update theirs.
+  if (error?.code === "23505") {
+    ({ data: submission, error } = await write());
+  }
 
   if (error || !submission) {
     throw new Error(error?.message ?? "Failed to save submission.");
@@ -96,7 +105,7 @@ export async function queueWaitingSubmissions(
   templateVersionId: string
 ): Promise<number> {
   const admin = createSupabaseAdminClient();
-  const [{ data: version }, { data: waiting }] = await Promise.all([
+  const [versionResult, waitingResult] = await Promise.all([
     admin
       .from("template_versions")
       .select("fields_schema")
@@ -112,6 +121,10 @@ export async function queueWaitingSubmissions(
       .eq("status", "submitted")
       .is("template_version_id", null),
   ]);
+  const failure = versionResult.error ?? waitingResult.error;
+  if (failure) throw new Error(failure.message);
+  const version = versionResult.data;
+  const waiting = waitingResult.data;
   if (!version) return 0;
 
   let queued = 0;
@@ -147,10 +160,15 @@ export async function queueWaitingSubmissions(
 }
 
 /**
- * Runs review, then the card render that an approval queues. Anything that does
- * not finish here is picked up by the 5-minute cron.
+ * Runs review, then the card render that an approval queues, a few jobs at a
+ * time. Anything that does not finish here is picked up by the 5-minute cron.
  */
-export async function runReviewAndRender(limit = 4) {
-  await processPendingJobs(limit).catch(() => null);
-  await processPendingJobs(limit).catch(() => null);
+export async function runReviewAndRender(passes = 2) {
+  for (let i = 0; i < passes; i++) {
+    const summary = await processPendingJobs(4).catch((err) => {
+      console.error("Card jobs could not run", err);
+      return null;
+    });
+    if (!summary?.processed) return;
+  }
 }

@@ -8,6 +8,8 @@ interface PhotoCropperProps {
   aspectRatio: number; // width / height
   onConfirm: (blob: Blob, previewDataUrl: string) => void;
   onRetake: () => void;
+  /** The browser cannot show this file, for example a HEIC photo. */
+  onUnreadable: () => void;
   uploading?: boolean;
 }
 
@@ -16,6 +18,7 @@ export function PhotoCropper({
   aspectRatio,
   onConfirm,
   onRetake,
+  onUnreadable,
   uploading = false,
 }: PhotoCropperProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -121,6 +124,7 @@ export function PhotoCropper({
           src={imageSrc}
           alt="Crop preview"
           onLoad={() => setImgLoaded(true)}
+          onError={onUnreadable}
           draggable={false}
           style={{
             transform: `translate(${offset.x}px, ${offset.y}px) scale(${zoom})`,

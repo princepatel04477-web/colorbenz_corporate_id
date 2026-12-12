@@ -12,7 +12,7 @@
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
-    "test": "node --test tests/verify-phase1.mjs tests/verify-phase2.mjs tests/verify-phase3.mjs tests/verify-phase4-5.mjs",
+    "test": "node --test tests/verify-phase1.mjs tests/verify-phase2.mjs tests/verify-phase3.mjs tests/verify-phase4-5.mjs tests/verify-card-files.mjs",
     "test:vitest": "vitest run"
   },
   "dependencies": {

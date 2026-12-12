@@ -20,7 +20,7 @@ Multi-company platform for employee ID card collection, automated review, and pr
    - `SUPABASE_URL`: the dedicated "Corporate-ID-Card" instance on `barboox` over Tailscale, `http://100.120.239.58:8400` (Studio is at `:3400`)
    - `SUPABASE_ANON_KEY` (or `SUPABASE_PUBLISHABLE_KEY`) and `SUPABASE_SERVICE_ROLE_KEY`
    - `COLORBENZ_PLATFORM_ADMIN_EMAILS`, and `ADMIN_SETUP_CODE` (16+ random characters) if you still need to create the first admin
-3. Apply any new migrations in `supabase/migrations/` (in filename order) from the Studio SQL editor. All four are already applied on the barboox instance as of 2026-12-12.
+3. Apply any new migrations in `supabase/migrations/` (in filename order) from the Studio SQL editor. On the barboox instance, everything up to `202612120001_team_members.sql` is applied as of 2026-12-12; `202612120002_lock_admin_flag.sql` still has to be run.
 4. `npm run dev`, open `/login`, then sign in. For the first admin, use **First-time setup** with that email and code.
 5. Check `GET /api/health`. It reports whether the server can reach Supabase.
 

@@ -8,6 +8,7 @@ import { sendTransactionalEmail } from "@/lib/email/delivery";
 import {
   AccountError,
   addOrganizationMember,
+  findProfileByEmail,
   getOrCreateAccount,
   setAccountPassword,
 } from "@/lib/team/accounts";
@@ -130,6 +131,31 @@ export async function POST(request: Request, context: RouteContext) {
     }
 
     if (parsed.data.mode === "create") {
+      // An account someone already uses is only added when its owner agrees,
+      // by accepting an invitation. Colorbenz admins can add it directly.
+      if (!ctx.isPlatformAdmin) {
+        const existing = await findProfileByEmail(parsed.data.email);
+        if (existing) {
+          const { data: member, error: memberError } = await admin
+            .from("organization_memberships")
+            .select("id")
+            .eq("organization_id", orgId)
+            .eq("user_id", existing.id)
+            .maybeSingle();
+          if (memberError) {
+            throw new AccountError("Could not check this account. Try again.", 503);
+          }
+          return NextResponse.json(
+            {
+              error: member
+                ? "This person is already on your team. Use the list to change their access."
+                : "This email already has a Colorbenz account. Use \"Invite by link\" so they can accept.",
+            },
+            { status: 409 }
+          );
+        }
+      }
+
       const { profile, created } = await getOrCreateAccount({
         email: parsed.data.email,
         fullName: parsed.data.fullName,
@@ -290,17 +316,39 @@ export async function PATCH(request: Request, context: RouteContext) {
 async function assertCanResetPassword(ctx: AuthContext, orgId: string, targetUserId: string) {
   if (ctx.isPlatformAdmin) return;
   const admin = createSupabaseAdminClient();
-  const [{ data: target }, { data: otherMemberships }] = await Promise.all([
-    admin.from("profiles").select("is_platform_admin").eq("id", targetUserId).maybeSingle(),
+  const { data: target, error: targetError } = await admin
+    .from("profiles")
+    .select("email, is_platform_admin")
+    .eq("id", targetUserId)
+    .maybeSingle();
+  if (targetError || !target) {
+    throw new AccountError("Could not check this account. Try again.", 503);
+  }
+  // Switched-off access and open invitations count too: the account is still
+  // used by, or promised to, another company.
+  const [memberships, invitations] = await Promise.all([
     admin
       .from("organization_memberships")
       .select("id")
       .eq("user_id", targetUserId)
-      .eq("status", "active")
+      .neq("organization_id", orgId)
+      .limit(1),
+    admin
+      .from("company_admin_invitations")
+      .select("id")
+      .eq("email", target.email)
+      .eq("status", "pending")
       .neq("organization_id", orgId)
       .limit(1),
   ]);
-  if (target?.is_platform_admin || (otherMemberships ?? []).length > 0) {
+  if (memberships.error || invitations.error) {
+    throw new AccountError("Could not check this account. Try again.", 503);
+  }
+  if (
+    target.is_platform_admin ||
+    memberships.data.length > 0 ||
+    invitations.data.length > 0
+  ) {
     throw new AccountError(
       "This account is shared with another workspace. Ask Colorbenz to reset its password.",
       403

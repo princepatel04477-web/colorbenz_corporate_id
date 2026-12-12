@@ -6,11 +6,11 @@ import {
 } from "@/lib/supabase/server";
 import { enforceLockedRosterFields } from "@/lib/invites/locked-fields";
 import { runReviewAndRender, saveSubmission } from "@/lib/cards/submissions";
+import { pngProblem } from "@/lib/images/png";
 import type { TemplateFieldConfig } from "@/lib/templates/schema";
 import { employeeDetailsSchema } from "@/lib/validation/schemas";
 
 const MAX_PHOTO_BYTES = 10 * 1024 * 1024;
-const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
 const EMPLOYEE_COLUMNS =
   "id, organization_id, staff_id, full_name, display_name, department, job_title, email, status, created_at";
@@ -54,7 +54,7 @@ export async function POST(
         );
       }
       photoBytes = new Uint8Array(await photo.arrayBuffer());
-      if (!PNG_SIGNATURE.every((byte, i) => photoBytes?.[i] === byte)) {
+      if (pngProblem(photoBytes)) {
         return NextResponse.json(
           { error: "Photo could not be read. Choose the photo again." },
           { status: 400 }

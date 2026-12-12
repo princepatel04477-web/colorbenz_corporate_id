@@ -35,16 +35,19 @@ export function EmployeeInviteFlow({ token, data }: EmployeeInviteFlowProps) {
     () => {
       const base: Record<string, string> = {
         full_name: employee.full_name,
-        display_name:
-          previousSubmission?.submitted_fields?.display_name ||
-          employee.display_name ||
-          employee.full_name,
+        display_name: employee.display_name || employee.full_name,
         staff_id: employee.staff_id,
         department: employee.department || "",
         job_title: employee.job_title || "",
-        email:
-          previousSubmission?.submitted_fields?.email || employee.email || "",
+        email: employee.email || "",
       };
+      // Keep what the employee typed last time, but never in a locked field:
+      // the roster may have changed since, and they could not correct it.
+      for (const field of templateVersion.fields_schema) {
+        if (field.type === "photo" || field.locked_to_roster) continue;
+        const previous = previousSubmission?.submitted_fields?.[field.key];
+        if (previous) base[field.key] = previous;
+      }
       return base;
     }
   );
@@ -92,19 +95,27 @@ export function EmployeeInviteFlow({ token, data }: EmployeeInviteFlowProps) {
         setRawImageSrc(reader.result);
       }
     };
+    reader.onerror = () =>
+      setError("This photo could not be opened. Choose another one.");
     reader.readAsDataURL(file);
 
-    // Upload original privately in background
+    // Keep the original too. The card only needs the cropped photo, so a
+    // failure here does not stop the employee.
+    setOriginalPhotoPath(null);
     const fd = new FormData();
     fd.append("file", file);
     fd.append("kind", "original");
-    const res = await fetch(`/api/invites/${encodeURIComponent(token)}/photo`, {
-      method: "POST",
-      body: fd,
-    });
-    if (res.ok) {
-      const json = await res.json();
-      setOriginalPhotoPath(json.path);
+    try {
+      const res = await fetch(`/api/invites/${encodeURIComponent(token)}/photo`, {
+        method: "POST",
+        body: fd,
+      });
+      if (res.ok) {
+        const json = await res.json();
+        setOriginalPhotoPath(json.path);
+      }
+    } catch {
+      // See above.
     }
   }
 
@@ -358,6 +369,12 @@ export function EmployeeInviteFlow({ token, data }: EmployeeInviteFlowProps) {
                 aspectRatio={photoAspectRatio}
                 onConfirm={handleConfirmCrop}
                 onRetake={() => setRawImageSrc(null)}
+                onUnreadable={() => {
+                  setRawImageSrc(null);
+                  setError(
+                    "This photo could not be opened. Choose a JPG or PNG photo."
+                  );
+                }}
                 uploading={uploadingPhoto}
               />
             ) : (
@@ -383,9 +400,12 @@ export function EmployeeInviteFlow({ token, data }: EmployeeInviteFlowProps) {
                     accept="image/png,image/jpeg,image/webp"
                     capture="user"
                     className="sr-only"
-                    onChange={(e) =>
-                      handleFileSelect(e.target.files?.[0] ?? null)
-                    }
+                    onChange={(e) => {
+                      const file = e.target.files?.[0] ?? null;
+                      // Lets the same photo be chosen again after "Retake".
+                      e.target.value = "";
+                      handleFileSelect(file);
+                    }}
                   />
                 </label>
 

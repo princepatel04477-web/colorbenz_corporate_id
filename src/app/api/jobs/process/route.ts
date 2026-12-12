@@ -1,13 +1,14 @@
 import { NextResponse } from "next/server";
 import { requireAuthContext } from "@/lib/auth/session";
 import { processPendingJobs } from "@/lib/jobs/worker";
+import { secretsMatch } from "@/lib/security/tokens";
 
 export async function POST(request: Request) {
   const cronSecret = process.env.WORKER_CRON_SECRET;
-  const authHeader = request.headers.get("authorization");
+  const authHeader = request.headers.get("authorization") ?? "";
 
   const hasValidCronSecret =
-    Boolean(cronSecret) && authHeader === `Bearer ${cronSecret}`;
+    Boolean(cronSecret) && secretsMatch(authHeader, `Bearer ${cronSecret}`);
 
   if (!hasValidCronSecret) {
     try {

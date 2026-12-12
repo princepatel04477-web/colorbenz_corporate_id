@@ -135,6 +135,6 @@ test("Worker enforces idempotent job keys and single-card issuance guard", () =>
     "utf8"
   );
   assert.ok(workerSrc.includes('onConflict: "idempotency_key"'));
-  assert.ok(workerSrc.includes("if (existingCard)"));
+  assert.ok(workerSrc.includes("if (await cardNotNeeded()) return;"));
   assert.ok(workerSrc.includes("RetryableProviderError"));
 });

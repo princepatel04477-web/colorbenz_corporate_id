@@ -20,7 +20,7 @@ writeFileSync(
 const secrets = [];
 for (const name of readdirSync(".").filter((f) => f.startsWith(".env") && f !== ".env.example")) {
   for (const line of readFileSync(name, "utf8").split(/\r?\n/)) {
-    const m = line.match(/^\s*([A-Z0-9_]*(?:KEY|SECRET|TOKEN|PASSWORD)[A-Z0-9_]*)\s*=\s*["']?([^"'\s]+)/);
+    const m = line.match(/^\s*([A-Z0-9_]*(?:KEY|SECRET|TOKEN|PASSWORD|CODE)[A-Z0-9_]*)\s*=\s*["']?([^"'\s]+)/);
     if (m && m[2].length >= 16) secrets.push([m[1], m[2]]);
   }
 }

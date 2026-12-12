@@ -41,6 +41,11 @@ function LoginForm() {
         setError(data.error || "Authentication failed.");
         return;
       }
+      if (data.signedIn === false) {
+        setMode("signin");
+        setError("Your account is ready. Sign in with your new password.");
+        return;
+      }
       router.push(safeNext);
       router.refresh();
     } catch (err) {

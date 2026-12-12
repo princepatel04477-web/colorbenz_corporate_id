@@ -16,6 +16,10 @@
       "service": "colorbenz-id-cards"
     }
   ],
+  // At most 5 sign-ups a minute from one address (src/app/api/auth/sign-up).
+  "ratelimits": [
+    { "name": "SIGNUP_LIMITER", "namespace_id": "8401", "simple": { "limit": 5, "period": 60 } }
+  ],
   // Drain the review/render job queue every 5 minutes (see custom-worker.ts).
   "triggers": {
     "crons": ["*/5 * * * *"]
@@ -34,7 +38,7 @@
   },
   // Non-secret runtime config. Secrets are set with `wrangler secret put`:
   //   SUPABASE_ANON_KEY, SUPABASE_SERVICE_ROLE_KEY, REGISTER_SECRET,
-  //   WORKER_CRON_SECRET, COLORBENZ_PLATFORM_ADMIN_EMAILS, EMAIL_API_KEY, PHOTO_AI_API_KEY
+  //   WORKER_CRON_SECRET, EMAIL_API_KEY, PHOTO_AI_API_KEY
   // The Supabase address is NOT a setting: barboox registers it in KV (sb_origin).
   "vars": {
     "APP_URL": "https://colorbenz-id-cards.colorbenz.workers.dev",

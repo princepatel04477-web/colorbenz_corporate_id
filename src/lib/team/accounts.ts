@@ -1,12 +1,13 @@
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { SupabaseClient, User } from "@supabase/supabase-js";
 import { createSupabaseAdminClient } from "@/lib/supabase/server";
 
 /**
  * Account helpers that use the service-role admin API.
  *
  * Public sign-up is disabled on the Colorbenz self-hosted Supabase, so every
- * account (platform staff, company admins) is created here, server-side,
- * already email-confirmed. Callers MUST authorize the actor first.
+ * account is created server-side, already email-confirmed: staff and company
+ * admins here, people who sign up themselves in signups.ts. Callers MUST
+ * authorize the actor first.
  */
 
 export interface ProfileRow {
@@ -25,6 +26,21 @@ export class AccountError extends Error {
 }
 
 export const MIN_PASSWORD_LENGTH = 8;
+
+/** app_metadata.account_request of a sign-up no admin has approved yet. */
+export const PENDING_SIGNUP = "pending";
+
+export function isPendingSignup(user: Pick<User, "app_metadata">): boolean {
+  return user.app_metadata?.account_request === PENDING_SIGNUP;
+}
+
+export async function isPendingSignupId(userId: string): Promise<boolean> {
+  const { data, error } = await createSupabaseAdminClient().auth.admin.getUserById(userId);
+  if (error || !data.user) {
+    throw new AccountError("Could not check this account. Try again.", 503);
+  }
+  return isPendingSignup(data.user);
+}
 
 export function assertPasswordStrength(password: string) {
   if (!password || password.length < MIN_PASSWORD_LENGTH) {
@@ -49,6 +65,9 @@ export async function findProfileByEmail(
 /**
  * Returns the existing account for `email`, or creates a confirmed one.
  * A password is only required when a new account has to be created.
+ *
+ * An unapproved sign-up is replaced, never reused. Nobody checked who owns its
+ * email, so keeping its password would hand this access to whoever signed up.
  */
 export async function getOrCreateAccount(params: {
   email: string;
@@ -59,7 +78,19 @@ export async function getOrCreateAccount(params: {
   const email = params.email.trim().toLowerCase();
   const fullName = (params.fullName ?? "").trim();
 
-  const existing = await findProfileByEmail(email, admin);
+  let existing = await findProfileByEmail(email, admin);
+  if (existing && (await isPendingSignupId(existing.id))) {
+    if (!params.password) {
+      throw new AccountError(
+        "This person signed up and is waiting for approval. Approve them on the Account Requests page, or set a password here to replace their request.",
+        409
+      );
+    }
+    assertPasswordStrength(params.password);
+    const { error: removeError } = await admin.auth.admin.deleteUser(existing.id);
+    if (removeError) throw new AccountError(removeError.message, 400);
+    existing = null;
+  }
   if (existing) {
     if (fullName && !existing.full_name) {
       await admin.from("profiles").update({ full_name: fullName }).eq("id", existing.id);

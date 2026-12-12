@@ -6,6 +6,7 @@ import {
   type AuthContext,
   type OrgMembership,
 } from "@/lib/auth/authorization";
+import { isPendingSignup } from "@/lib/team/accounts";
 
 export {
   AuthorizationError,
@@ -21,7 +22,8 @@ export async function getAuthContext(): Promise<AuthContext | null> {
     error,
   } = await supabase.auth.getUser();
 
-  if (error || !user) return null;
+  // A sign-up no admin has approved yet counts as signed out everywhere.
+  if (error || !user || isPendingSignup(user)) return null;
 
   const { data: profile } = await supabase
     .from("profiles")
@@ -29,8 +31,8 @@ export async function getAuthContext(): Promise<AuthContext | null> {
     .eq("id", user.id)
     .maybeSingle();
 
-  // Admin rights come only from the profile. They are granted on the Staff page
-  // or by first-time setup, never by matching an email address at sign-in.
+  // Admin rights come only from the profile. They are granted on the Staff
+  // page, never by matching an email address at sign-in.
   const isPlatformAdmin = Boolean(profile?.is_platform_admin);
 
   const { data: membershipRows } = await supabase

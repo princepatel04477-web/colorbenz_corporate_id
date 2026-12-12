@@ -52,14 +52,8 @@ export function getServerEnv() {
       "Missing SUPABASE_SERVICE_ROLE_KEY. Keep this credential server-side (.env.local or `wrangler secret put`)."
     );
   }
-  const platformAdminEmails = (process.env.COLORBENZ_PLATFORM_ADMIN_EMAILS || "")
-    .split(",")
-    .map((e) => e.trim().toLowerCase())
-    .filter(Boolean);
-
   return {
     supabaseAnonKey,
     serviceRoleKey,
-    platformAdminEmails,
   };
 }

@@ -14,6 +14,7 @@ import {
   Printer,
   RefreshCw,
   ShieldCheck,
+  UserCheck,
   UserCog,
 } from "lucide-react";
 
@@ -22,6 +23,9 @@ export interface AppShellOrg {
   name: string;
   slug: string;
 }
+
+/** Fired after a request is approved or declined, so the menu count updates. */
+export const ACCOUNT_REQUESTS_CHANGED = "colorbenz:account-requests-changed";
 
 /** Remembers the company a platform admin opened last, in this browser. */
 const LAST_ORG_KEY = "colorbenz:last-company";
@@ -54,6 +58,19 @@ export function AppShell({
       else setLastOrgId(localStorage.getItem(LAST_ORG_KEY));
     } catch {}
   }, [activeOrgId]);
+
+  const [requestCount, setRequestCount] = useState(0);
+  useEffect(() => {
+    if (!isPlatformAdmin) return;
+    const refresh = () =>
+      fetch("/api/platform/account-requests", { cache: "no-store" })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => data && setRequestCount(data.requests.length))
+        .catch(() => null);
+    void refresh();
+    window.addEventListener(ACCOUNT_REQUESTS_CHANGED, refresh);
+    return () => window.removeEventListener(ACCOUNT_REQUESTS_CHANGED, refresh);
+  }, [isPlatformAdmin]);
 
   // Platform pages have no company open. Show the company pages there too, for
   // the company opened last, or else the first one by name.
@@ -117,6 +134,26 @@ export function AppShell({
           >
             <ShieldCheck className="h-4 w-4 shrink-0" />
             <span>Colorbenz Staff</span>
+          </Link>
+          <Link
+            href="/platform/account-requests"
+            onClick={() => setMobileOpen(false)}
+            className={`flex min-h-[44px] items-center gap-2.5 rounded-md px-3 text-sm font-medium transition-colors ${
+              pathname.startsWith("/platform/account-requests")
+                ? "bg-[#23563F] text-white"
+                : "text-[#1B201C] hover:bg-[#ECEEEB]"
+            }`}
+          >
+            <UserCheck className="h-4 w-4 shrink-0" />
+            <span>Account Requests</span>
+            {requestCount > 0 && (
+              <span
+                aria-label={`${requestCount} waiting`}
+                className="ml-auto rounded-full bg-[#FEF3C7] px-2 py-0.5 text-xs font-semibold text-[#92400E]"
+              >
+                {requestCount}
+              </span>
+            )}
           </Link>
         </>
       )}

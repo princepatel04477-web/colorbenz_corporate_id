@@ -8,7 +8,8 @@ Multi-company platform for employee ID card collection, automated review, and pr
 - **Data, auth, files**: Colorbenz **self-hosted Supabase** (Postgres + RLS, Auth, private Storage buckets `template-artwork`, `employee-photos`, `issued-cards-pdf`).
 - **Server-only Supabase access**: the browser never calls Supabase. Sign-in, sign-out, uploads and downloads all go through the app's server routes, so only the Worker needs to reach Supabase. All Supabase settings are read at runtime (`SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`), so changing them needs no rebuild.
 - **Accounts**: public sign-up stays **disabled** on Supabase. Accounts are created server-side with the service-role admin API:
-  - **Colorbenz staff** (platform admins): *Colorbenz Staff* page, or, for the very first admin, *First-time setup* on the login page. Setup needs an email in `COLORBENZ_PLATFORM_ADMIN_EMAILS` and the secret `ADMIN_SETUP_CODE`, and is off while that code is unset.
+  - **Sign up** on the login page: anyone can ask for an account. It cannot sign in until a Colorbenz admin approves it into a company on the *Account Requests* page.
+  - **Colorbenz staff** (platform admins): *Colorbenz Staff* page. On a brand-new database, create the first one by signing up, then run this in the Studio SQL editor: `update auth.users set raw_app_meta_data = raw_app_meta_data || '{"account_request":"approved"}' where email = '<email>'; update public.profiles set is_platform_admin = true where email = '<email>';`
   - **Company team** (company admins): each company's *Team* page. Add someone directly with a password, or send an invitation link where they choose their own password.
   - **Employees** need no account. They use private, expiring form links.
 - **Background jobs**: review and render jobs are stored in Postgres. They run right after a submission and again every 5 minutes from a Cloudflare Cron Trigger (`custom-worker.ts`, which calls `POST /api/jobs/process` with `WORKER_CRON_SECRET`).
@@ -19,9 +20,8 @@ Multi-company platform for employee ID card collection, automated review, and pr
 2. `cp .env.example .env.local` and fill in:
    - `SUPABASE_URL`: the dedicated "Corporate-ID-Card" instance on `barboox` over Tailscale, `http://100.120.239.58:8400` (Studio is at `:3400`)
    - `SUPABASE_ANON_KEY` (or `SUPABASE_PUBLISHABLE_KEY`) and `SUPABASE_SERVICE_ROLE_KEY`
-   - `COLORBENZ_PLATFORM_ADMIN_EMAILS`, and `ADMIN_SETUP_CODE` (16+ random characters) if you still need to create the first admin
 3. Apply any new migrations in `supabase/migrations/` (in filename order) from the Studio SQL editor. All five are already applied on the barboox instance as of 2026-12-12.
-4. `npm run dev`, open `/login`, then sign in. For the first admin, use **First-time setup** with that email and code.
+4. `npm run dev`, open `/login`, then sign in.
 5. Check `GET /api/health`. It reports whether the server can reach Supabase.
 
 ## Deploy to Cloudflare
@@ -40,8 +40,6 @@ Worker secrets (one time):
 
 ```bash
 npm run secrets:cf    # sends both Supabase keys, and creates REGISTER_SECRET and WORKER_CRON_SECRET in .env.local
-npx wrangler secret put COLORBENZ_PLATFORM_ADMIN_EMAILS
-npx wrangler secret put ADMIN_SETUP_CODE   # only to create the first admin; delete it afterwards
 # optional: EMAIL_API_KEY, PHOTO_AI_API_KEY
 npm run deploy:cf
 ```

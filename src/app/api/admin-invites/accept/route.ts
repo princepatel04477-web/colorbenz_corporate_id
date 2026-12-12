@@ -8,6 +8,7 @@ import {
   addOrganizationMember,
   findProfileByEmail,
   getOrCreateAccount,
+  isPendingSignupId,
 } from "@/lib/team/accounts";
 
 /**
@@ -18,6 +19,12 @@ import {
  * existing user enters their password, or is accepted directly if already
  * signed in with the invited email.
  */
+
+/** The invited email's account, unless it is an unapproved sign-up. */
+async function findUsableAccount(email: string) {
+  const existing = await findProfileByEmail(email);
+  return existing && !(await isPendingSignupId(existing.id)) ? existing : null;
+}
 
 const tokenSchema = z.string().trim().min(16, "Invalid invitation token.");
 
@@ -80,7 +87,7 @@ export async function GET(request: Request) {
     }
 
     const [existing, ctx] = await Promise.all([
-      findProfileByEmail(result.invite.email),
+      findUsableAccount(result.invite.email),
       getAuthContext(),
     ]);
 
@@ -121,7 +128,7 @@ export async function POST(request: Request) {
       if (!parsed.data.password) {
         return NextResponse.json({ error: "Enter a password." }, { status: 400 });
       }
-      const existing = await findProfileByEmail(invite.email);
+      const existing = await findUsableAccount(invite.email);
       if (!existing) {
         const { profile } = await getOrCreateAccount({
           email: invite.email,

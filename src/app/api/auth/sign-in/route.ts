@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { createSupabaseServerClient } from "@/lib/supabase/server";
+import { isPendingSignup } from "@/lib/team/accounts";
 
 const signInSchema = z.object({
   email: z.string().trim().toLowerCase().email("Enter a valid email."),
@@ -18,11 +19,21 @@ export async function POST(request: Request) {
 
   try {
     const supabase = await createSupabaseServerClient();
-    const { error } = await supabase.auth.signInWithPassword(parsed.data);
+    const { data, error } = await supabase.auth.signInWithPassword(parsed.data);
     if (error) {
       return NextResponse.json(
         { error: "Incorrect email or password." },
         { status: 401 }
+      );
+    }
+    if (isPendingSignup(data.user)) {
+      await supabase.auth.signOut({ scope: "local" });
+      return NextResponse.json(
+        {
+          error:
+            "Your account is waiting for approval. You can sign in once Colorbenz approves it.",
+        },
+        { status: 403 }
       );
     }
     return NextResponse.json({ ok: true });

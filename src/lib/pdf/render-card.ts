@@ -289,10 +289,19 @@ export function buildCardPageSpec(
             height: decoded.height,
             compressedRgb: zlib.deflateSync(decoded.rgbBytes),
           });
+          // Cover the photo box and clip, so a photo cropped for another
+          // template is never stretched.
+          const scale = Math.max(wPt / decoded.width, hPt / decoded.height);
+          const drawW = decoded.width * scale;
+          const drawH = decoded.height * scale;
+          const drawX = xPt - (drawW - wPt) / 2;
+          const drawY = bottomY - (drawH - hPt) / 2;
           commands.push(
-            `q ${wPt.toFixed(2)} 0 0 ${hPt.toFixed(2)} ${xPt.toFixed(
+            `q ${xPt.toFixed(2)} ${bottomY.toFixed(2)} ${wPt.toFixed(
               2
-            )} ${bottomY.toFixed(2)} cm /${name} Do Q`
+            )} ${hPt.toFixed(2)} re W n ${drawW.toFixed(2)} 0 0 ${drawH.toFixed(
+              2
+            )} ${drawX.toFixed(2)} ${drawY.toFixed(2)} cm /${name} Do Q`
           );
         }
       }

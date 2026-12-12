@@ -249,6 +249,7 @@ async function applyReviewFailure(
     organization_id: string;
     employee_id: string;
     template_version_id: string;
+    invite_id: string | null;
   },
   reasons: Array<{ code: string; message: string; field?: string }>,
   needsAdminAction: boolean
@@ -262,7 +263,9 @@ async function applyReviewFailure(
     .eq("employee_id", submission.employee_id)
     .eq("status", "needs_correction");
 
-  const routeToAdmin = needsAdminAction || (count ?? 0) >= 2;
+  // Details an admin entered (no invite) go back to the admin, not the employee.
+  const routeToAdmin =
+    needsAdminAction || !submission.invite_id || (count ?? 0) >= 2;
   const nextStatus = routeToAdmin ? "action_required" : "needs_correction";
 
   await admin
@@ -461,7 +464,17 @@ async function handleRenderJob(job: {
     }),
   ]);
 
-  await admin.from("issued_cards").insert({
+  // A newer submission replaces the employee's earlier card, so the print queue
+  // never holds two current cards for one person.
+  const { data: previousCards } = await admin
+    .from("issued_cards")
+    .select("id")
+    .eq("organization_id", submission.organization_id)
+    .eq("employee_id", submission.employee_id)
+    .in("status", ["queued", "printed", "issued"])
+    .order("created_at", { ascending: false });
+
+  const { error: cardError } = await admin.from("issued_cards").insert({
     organization_id: submission.organization_id,
     employee_id: submission.employee_id,
     submission_id: submission.id,
@@ -471,6 +484,20 @@ async function handleRenderJob(job: {
     status: "queued",
     front_pdf_path: frontPdfPath,
     back_pdf_path: backPdfPath,
+    supersedes_card_id: previousCards?.[0]?.id ?? null,
     issued_at: new Date().toISOString(),
   });
+  if (cardError) {
+    throw new Error(`Card could not be saved: ${cardError.message}`);
+  }
+
+  if (previousCards?.length) {
+    await admin
+      .from("issued_cards")
+      .update({ status: "replaced" })
+      .in(
+        "id",
+        previousCards.map((c) => c.id)
+      );
+  }
 }

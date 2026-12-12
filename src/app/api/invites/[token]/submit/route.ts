@@ -5,7 +5,7 @@ import {
   validateInviteToken,
 } from "@/lib/invites/validate";
 import { createSupabaseAdminClient } from "@/lib/supabase/server";
-import { processPendingJobs } from "@/lib/jobs/worker";
+import { runReviewAndRender, saveSubmission } from "@/lib/cards/submissions";
 
 const submitSchema = z.object({
   fields: z.record(z.string(), z.string().optional()).default({}),
@@ -77,27 +77,21 @@ export async function POST(
   const admin = createSupabaseAdminClient();
   const nowIso = new Date().toISOString();
 
-  // Create submission pinned to invite.template_version_id
-  const { data: submission, error: subErr } = await admin
-    .from("submissions")
-    .insert({
-      organization_id: result.invite.organization_id,
-      employee_id: result.invite.employee_id,
-      invite_id: result.invite.id,
-      template_version_id: result.invite.template_version_id,
-      status: "in_review",
-      submitted_fields: lockCheck.mergedFields,
-      photo_path: parsed.data.photo_path || parsed.data.cropped_photo_path,
-      cropped_photo_path: parsed.data.cropped_photo_path,
-      correction_reasons: [],
-      submitted_at: nowIso,
-    })
-    .select("*")
-    .single();
-
-  if (subErr || !submission) {
+  // Create submission pinned to invite.template_version_id and queue its review
+  let submission;
+  try {
+    submission = await saveSubmission({
+      organizationId: result.invite.organization_id,
+      employeeId: result.invite.employee_id,
+      inviteId: result.invite.id,
+      templateVersionId: result.invite.template_version_id,
+      fields: lockCheck.mergedFields,
+      photoPath: parsed.data.photo_path || parsed.data.cropped_photo_path,
+      croppedPhotoPath: parsed.data.cropped_photo_path,
+    });
+  } catch (err) {
     return NextResponse.json(
-      { error: subErr?.message ?? "Failed to save submission." },
+      { error: err instanceof Error ? err.message : "Failed to save submission." },
       { status: 400 }
     );
   }
@@ -108,21 +102,7 @@ export async function POST(
     .update({ status: "used", used_at: nowIso })
     .eq("id", result.invite.id);
 
-  // Enqueue durable review job (idempotent per submission)
-  await admin.from("review_jobs").upsert(
-    {
-      organization_id: result.invite.organization_id,
-      submission_id: submission.id,
-      job_type: "review",
-      idempotency_key: `review:${submission.id}`,
-      status: "queued",
-      run_after: nowIso,
-    },
-    { onConflict: "idempotency_key", ignoreDuplicates: true }
-  );
-
-  // Trigger worker inline (safe & idempotent) so review + PDF render run immediately
-  await processPendingJobs(4).catch(() => null);
+  await runReviewAndRender();
 
   return NextResponse.json({ submission }, { status: 201 });
 }

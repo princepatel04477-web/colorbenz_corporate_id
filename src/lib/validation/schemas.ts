@@ -39,3 +39,6 @@ export const createEmployeeSchema = z.object({
     .or(z.literal(""))
     .nullable(),
 });
+
+/** Everything an admin can edit later. The staff ID is the roster key and stays fixed. */
+export const employeeDetailsSchema = createEmployeeSchema.omit({ staff_id: true });

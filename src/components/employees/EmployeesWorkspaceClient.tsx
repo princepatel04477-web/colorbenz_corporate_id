@@ -1,10 +1,12 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import {
   Check,
   Copy,
   FileDown,
+  ImagePlus,
   Link2,
   Plus,
   RefreshCw,
@@ -14,6 +16,11 @@ import {
   X,
 } from "lucide-react";
 import { StatusBadge } from "@/components/ui/StatusBadge";
+import {
+  EmployeeCardDialog,
+  type CardDetailsResult,
+  type DialogEmployee,
+} from "@/components/employees/EmployeeCardDialog";
 
 export interface EmployeeRow {
   id: string;
@@ -65,11 +72,15 @@ export function EmployeesWorkspaceClient({
   organizationId,
   organizationName,
   hasAssignedTemplate,
+  isPlatformAdmin,
+  photoAspectRatio,
   initialEmployees,
 }: {
   organizationId: string;
   organizationName: string;
   hasAssignedTemplate: boolean;
+  isPlatformAdmin: boolean;
+  photoAspectRatio: number;
   initialEmployees: EmployeeRow[];
 }) {
   const [employees, setEmployees] = useState<EmployeeRow[]>(initialEmployees);
@@ -90,15 +101,12 @@ export function EmployeesWorkspaceClient({
   const [inviteError, setInviteError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
-  const [showAddModal, setShowAddModal] = useState(false);
-  const [staffId, setStaffId] = useState("");
-  const [fullName, setFullName] = useState("");
-  const [displayName, setDisplayName] = useState("");
-  const [department, setDepartment] = useState("");
-  const [jobTitle, setJobTitle] = useState("");
-  const [email, setEmail] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-  const [formError, setFormError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  // "new" adds someone; "edit" opens the selected employee.
+  const [dialog, setDialog] = useState<"new" | "edit" | null>(null);
+  // Ignores a slow history response for an employee who is no longer selected.
+  const selectedIdRef = useRef<string | null>(null);
 
   const filteredEmployees = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -115,16 +123,27 @@ export function EmployeesWorkspaceClient({
   }, [employees, query, statusFilter]);
 
   async function selectEmployee(emp: EmployeeRow) {
-    setSelectedEmployee(emp);
+    setNotice(null);
     setGeneratedInviteUrl(null);
     setInviteError(null);
+    setSelectedEmployee(emp);
+    await loadDetails(emp);
+  }
+
+  async function loadDetails(emp: EmployeeRow) {
+    if (selectedIdRef.current !== emp.id) {
+      setInvites([]);
+      setSubmissions([]);
+      setIssuedCards([]);
+    }
+    selectedIdRef.current = emp.id;
     setLoadingDetails(true);
     try {
       const res = await fetch(
         `/api/organizations/${organizationId}/employees/${emp.id}/invites`
       );
       const data = await res.json();
-      if (res.ok) {
+      if (res.ok && selectedIdRef.current === emp.id) {
         setInvites(data.invites ?? []);
         setSubmissions(data.submissions ?? []);
         setIssuedCards(data.issuedCards ?? []);
@@ -134,18 +153,19 @@ export function EmployeesWorkspaceClient({
     }
   }
 
-  async function handleGenerateInvite(replaceActive = true) {
-    if (!selectedEmployee) return;
+  async function handleGenerateInvite(target = selectedEmployee) {
+    if (!target) return;
+    setNotice(null);
     setInviteBusy(true);
     setInviteError(null);
     setGeneratedInviteUrl(null);
     try {
       const res = await fetch(
-        `/api/organizations/${organizationId}/employees/${selectedEmployee.id}/invites`,
+        `/api/organizations/${organizationId}/employees/${target.id}/invites`,
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ replaceActive }),
+          body: JSON.stringify({ replaceActive: true }),
         }
       );
       const data = await res.json();
@@ -162,7 +182,7 @@ export function EmployeesWorkspaceClient({
       ]);
       setEmployees((prev) =>
         prev.map((e) =>
-          e.id === selectedEmployee.id &&
+          e.id === target.id &&
           (!e.intake_status || e.intake_status === "not_invited")
             ? { ...e, intake_status: "invited" }
             : e
@@ -204,54 +224,44 @@ export function EmployeesWorkspaceClient({
     setTimeout(() => setCopied(false), 2000);
   }
 
-  async function handleAddEmployee(e: React.FormEvent) {
-    e.preventDefault();
-    setSubmitting(true);
-    setFormError(null);
-
-    try {
-      const res = await fetch(
-        `/api/organizations/${organizationId}/employees`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            staff_id: staffId,
-            full_name: fullName,
-            display_name: displayName || null,
-            department,
-            job_title: jobTitle,
-            email: email || null,
-          }),
-        }
-      );
-
-      const data = await res.json();
-      if (!res.ok) {
-        setFormError(data.error || "Failed to add employee.");
-        return;
-      }
-
-      const newEmp: EmployeeRow = {
-        ...data.employee,
-        intake_status: "not_invited",
-        card_status: "none",
-      };
-      setEmployees((prev) => [newEmp, ...prev]);
-      selectEmployee(newEmp);
-      setStaffId("");
-      setFullName("");
-      setDisplayName("");
-      setDepartment("");
-      setJobTitle("");
-      setEmail("");
-      setShowAddModal(false);
-    } catch (err) {
-      setFormError(err instanceof Error ? err.message : "Network error.");
-    } finally {
-      setSubmitting(false);
-    }
+  function handleEmployeeCreated(employee: DialogEmployee) {
+    setEmployees((prev) => [
+      { ...employee, intake_status: "not_invited", card_status: "none" },
+      ...prev,
+    ]);
   }
+
+  async function handleSaved({
+    employee,
+    submission,
+    cardStatus,
+  }: CardDetailsResult) {
+    setDialog(null);
+    const existing = employees.find((e) => e.id === employee.id);
+    const row: EmployeeRow = {
+      ...employee,
+      intake_status:
+        submission?.status ?? existing?.intake_status ?? "not_invited",
+      card_status: cardStatus ?? existing?.card_status ?? "none",
+    };
+    setEmployees((prev) => prev.map((e) => (e.id === row.id ? row : e)));
+    await selectEmployee(row);
+    setNotice(savedMessage(submission?.status, cardStatus));
+  }
+
+  async function handleSendLink(employee: DialogEmployee) {
+    setDialog(null);
+    const row: EmployeeRow = {
+      ...employee,
+      intake_status: "not_invited",
+      card_status: "none",
+    };
+    await selectEmployee(row);
+    await handleGenerateInvite(row);
+  }
+
+  const currentPhotoPath =
+    submissions.find((s) => s.cropped_photo_path)?.cropped_photo_path ?? null;
 
   const activeInvite = invites.find((i) => i.status === "active");
 
@@ -268,10 +278,7 @@ export function EmployeesWorkspaceClient({
         </div>
         <button
           type="button"
-          onClick={() => {
-            setFormError(null);
-            setShowAddModal(true);
-          }}
+          onClick={() => setDialog("new")}
           className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-md bg-[#23563F] px-4 text-sm font-medium text-white transition-colors hover:bg-[#1B4432]"
         >
           <Plus className="h-4 w-4" />
@@ -281,9 +288,19 @@ export function EmployeesWorkspaceClient({
 
       {!hasAssignedTemplate && (
         <div className="mt-4 rounded-md border border-[#F59E0B]/40 bg-[#FEF3C7] px-4 py-3 text-sm text-[#92400E]">
-          No published card template is assigned to this workspace yet. A
-          Colorbenz platform admin must publish and assign a template before
-          employee invite links can be generated.
+          This company has no published card template yet. You can still add
+          employees and their photos now, and their cards will be made once a
+          template is published. Employee links need a template first.{" "}
+          {isPlatformAdmin ? (
+            <Link
+              href="/platform/templates"
+              className="font-medium underline underline-offset-2"
+            >
+              Open Template Editor
+            </Link>
+          ) : (
+            "Ask Colorbenz to publish one."
+          )}
         </div>
       )}
 
@@ -308,6 +325,10 @@ export function EmployeesWorkspaceClient({
           {[
             ["all", "All"],
             ["invited", "Invited"],
+            ...(statusFilter === "submitted" ||
+            employees.some((emp) => emp.intake_status === "submitted")
+              ? [["submitted", "Waiting for template"]]
+              : []),
             ["in_review", "In review"],
             ["needs_correction", "Needs correction"],
             ["action_required", "Action required"],
@@ -341,13 +362,13 @@ export function EmployeesWorkspaceClient({
               </h2>
               <p className="mt-1 text-sm text-[#545C56]">
                 {employees.length === 0
-                  ? "Add your first employee manually to start preparing ID cards."
+                  ? "Add your first employee yourself, or send them a link to add their own photo."
                   : "Try adjusting your search query or status filter."}
               </p>
               {employees.length === 0 && (
                 <button
                   type="button"
-                  onClick={() => setShowAddModal(true)}
+                  onClick={() => setDialog("new")}
                   className="mt-4 inline-flex min-h-[44px] items-center gap-2 rounded-md bg-[#23563F] px-4 text-sm font-medium text-white hover:bg-[#1B4432]"
                 >
                   <Plus className="h-4 w-4" />
@@ -410,7 +431,7 @@ export function EmployeesWorkspaceClient({
                             }
                             label={
                               emp.intake_status === "not_invited"
-                                ? "Not invited"
+                                ? "Not started"
                                 : undefined
                             }
                           />
@@ -454,7 +475,10 @@ export function EmployeesWorkspaceClient({
               </div>
               <button
                 type="button"
-                onClick={() => setSelectedEmployee(null)}
+                onClick={() => {
+                  selectedIdRef.current = null;
+                  setSelectedEmployee(null);
+                }}
                 aria-label="Close employee details"
                 className="inline-flex h-8 w-8 items-center justify-center rounded-md text-[#545C56] hover:bg-[#ECEEEB]"
               >
@@ -485,8 +509,31 @@ export function EmployeesWorkspaceClient({
 
             <div className="space-y-3 border-t border-[#D8DED7] pt-4">
               <h3 className="text-xs font-semibold uppercase tracking-wider text-[#545C56]">
-                Private Intake Link
+                Card details
               </h3>
+
+              {notice && (
+                <div
+                  role="status"
+                  className="rounded-md border border-[#22C55E]/40 bg-[#DCFCE7] px-3 py-2 text-xs text-[#166534]"
+                >
+                  {notice}
+                </div>
+              )}
+
+              <button
+                type="button"
+                disabled={loadingDetails || inviteBusy}
+                onClick={() => setDialog("edit")}
+                className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-md bg-[#23563F] px-3 text-sm font-medium text-white hover:bg-[#1B4432] disabled:opacity-60"
+              >
+                <ImagePlus className="h-4 w-4" />
+                <span>
+                  {currentPhotoPath
+                    ? "Edit details and photo"
+                    : "Add photo and details myself"}
+                </span>
+              </button>
 
               {inviteError && (
                 <div
@@ -501,8 +548,8 @@ export function EmployeesWorkspaceClient({
                 <button
                   type="button"
                   disabled={inviteBusy || !hasAssignedTemplate}
-                  onClick={() => handleGenerateInvite(true)}
-                  className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-md bg-[#23563F] px-3 text-xs font-medium text-white hover:bg-[#1B4432] disabled:opacity-60"
+                  onClick={() => handleGenerateInvite()}
+                  className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-md border border-[#D8DED7] bg-white px-3 text-sm font-medium text-[#1B201C] hover:bg-[#F6F5F1] disabled:opacity-60"
                 >
                   {activeInvite ? (
                     <>
@@ -512,7 +559,7 @@ export function EmployeesWorkspaceClient({
                   ) : (
                     <>
                       <Link2 className="h-3.5 w-3.5" />
-                      <span>Create invite</span>
+                      <span>Send employee a link</span>
                     </>
                   )}
                 </button>
@@ -683,169 +730,42 @@ export function EmployeesWorkspaceClient({
         )}
       </div>
 
-      {showAddModal && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-[#1B201C]/40 p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="add-employee-title"
-        >
-          <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-lg border border-[#D8DED7] bg-white p-6 shadow-lg">
-            <div className="flex items-center justify-between border-b border-[#D8DED7] pb-3">
-              <h2
-                id="add-employee-title"
-                className="text-lg font-semibold text-[#1B201C]"
-              >
-                Add employee
-              </h2>
-              <button
-                type="button"
-                onClick={() => setShowAddModal(false)}
-                aria-label="Close modal"
-                className="inline-flex h-8 w-8 items-center justify-center rounded-md text-[#545C56] hover:bg-[#ECEEEB]"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            {formError && (
-              <div
-                role="alert"
-                className="mt-4 rounded-md border border-[#EF4444]/40 bg-[#FEE2E2] px-3 py-2 text-sm text-[#991B1B]"
-              >
-                {formError}
-              </div>
-            )}
-
-            <form onSubmit={handleAddEmployee} className="mt-4 space-y-4">
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div>
-                  <label
-                    htmlFor="emp-staff-id"
-                    className="mb-1.5 block text-sm font-medium text-[#1B201C]"
-                  >
-                    Staff ID *
-                  </label>
-                  <input
-                    id="emp-staff-id"
-                    type="text"
-                    required
-                    value={staffId}
-                    onChange={(e) => setStaffId(e.target.value)}
-                    placeholder="NWL-0412"
-                    className="min-h-[44px] w-full rounded-md border border-[#D8DED7] bg-white px-3 font-mono-id text-sm text-[#1B201C] focus:border-[#23563F] focus:outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="emp-department"
-                    className="mb-1.5 block text-sm font-medium text-[#1B201C]"
-                  >
-                    Department
-                  </label>
-                  <input
-                    id="emp-department"
-                    type="text"
-                    value={department}
-                    onChange={(e) => setDepartment(e.target.value)}
-                    placeholder="Operations"
-                    className="min-h-[44px] w-full rounded-md border border-[#D8DED7] bg-white px-3 text-sm text-[#1B201C] focus:border-[#23563F] focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="emp-full-name"
-                  className="mb-1.5 block text-sm font-medium text-[#1B201C]"
-                >
-                  Official full name *
-                </label>
-                <input
-                  id="emp-full-name"
-                  type="text"
-                  required
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  placeholder="Marcus Vance"
-                  className="min-h-[44px] w-full rounded-md border border-[#D8DED7] bg-white px-3 text-sm text-[#1B201C] focus:border-[#23563F] focus:outline-none"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div>
-                  <label
-                    htmlFor="emp-display-name"
-                    className="mb-1.5 block text-sm font-medium text-[#1B201C]"
-                  >
-                    Preferred display name
-                  </label>
-                  <input
-                    id="emp-display-name"
-                    type="text"
-                    value={displayName}
-                    onChange={(e) => setDisplayName(e.target.value)}
-                    placeholder="Optional"
-                    className="min-h-[44px] w-full rounded-md border border-[#D8DED7] bg-white px-3 text-sm text-[#1B201C] focus:border-[#23563F] focus:outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="emp-job-title"
-                    className="mb-1.5 block text-sm font-medium text-[#1B201C]"
-                  >
-                    Job title
-                  </label>
-                  <input
-                    id="emp-job-title"
-                    type="text"
-                    value={jobTitle}
-                    onChange={(e) => setJobTitle(e.target.value)}
-                    placeholder="Site Supervisor"
-                    className="min-h-[44px] w-full rounded-md border border-[#D8DED7] bg-white px-3 text-sm text-[#1B201C] focus:border-[#23563F] focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="emp-email"
-                  className="mb-1.5 block text-sm font-medium text-[#1B201C]"
-                >
-                  Work email
-                </label>
-                <input
-                  id="emp-email"
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="marcus.vance@northwind.com"
-                  className="min-h-[44px] w-full rounded-md border border-[#D8DED7] bg-white px-3 text-sm text-[#1B201C] focus:border-[#23563F] focus:outline-none"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowAddModal(false)}
-                  className="min-h-[44px] rounded-md border border-[#D8DED7] bg-white px-4 text-sm font-medium text-[#1B201C] hover:bg-[#F6F5F1]"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="min-h-[44px] rounded-md bg-[#23563F] px-4 text-sm font-medium text-white hover:bg-[#1B4432] disabled:opacity-60"
-                >
-                  {submitting ? "Saving..." : "Add employee"}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+      {dialog && (
+        <EmployeeCardDialog
+          key={dialog === "edit" ? selectedEmployee?.id : "new"}
+          organizationId={organizationId}
+          employee={dialog === "edit" ? selectedEmployee : null}
+          currentPhotoUrl={
+            dialog === "edit" && currentPhotoPath
+              ? `/api/files/employee-photos/${currentPhotoPath}`
+              : null
+          }
+          hasAssignedTemplate={hasAssignedTemplate}
+          photoAspectRatio={photoAspectRatio}
+          onClose={() => setDialog(null)}
+          onEmployeeCreated={handleEmployeeCreated}
+          onSaved={handleSaved}
+          onSendLink={handleSendLink}
+        />
       )}
     </div>
   );
+}
+
+function savedMessage(
+  submissionStatus: string | undefined,
+  cardStatus: string | null
+): string {
+  if (cardStatus) return "Saved. The card is ready in the print queue.";
+  switch (submissionStatus) {
+    case undefined:
+      return "Saved.";
+    case "submitted":
+      return "Saved. The card will be made when a card template is published.";
+    case "action_required":
+    case "needs_correction":
+      return "Saved, but the card needs a fix. See the reason under Submissions.";
+    default:
+      return "Saved. The card is being made and should be ready within 5 minutes.";
+  }
 }

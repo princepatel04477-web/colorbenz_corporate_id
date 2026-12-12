@@ -33,20 +33,19 @@ browser -> Worker (colorbenz-id-cards.colorbenz.workers.dev) -> *.trycloudflare.
 ```
 
 - The tunnel's address changes whenever it restarts. barboox reports the new address to the Worker (`POST /api/origin` with `REGISTER_SECRET`), which keeps it in Worker KV (`sb_origin`). The app always reads it from there (`src/lib/supabase/origin.ts`), so a restart never breaks the app or signs anyone out.
-- Only the Supabase API (port 8400) goes through the tunnel. Studio (port 3400) stays on the tailnet.
+- Only the Supabase API paths go through the tunnel (`deploy/barboox/gate.conf`). Studio stays on the tailnet.
 - barboox setup (one time): [`deploy/barboox/README.md`](deploy/barboox/README.md).
 
 Worker secrets (one time):
 
 ```bash
-npx wrangler secret put SUPABASE_ANON_KEY
-npx wrangler secret put SUPABASE_SERVICE_ROLE_KEY
-npx wrangler secret put REGISTER_SECRET          # same value as /opt/colorbenz-id-tunnel/register.secret on barboox
+npm run secrets:cf    # sends both Supabase keys, and creates REGISTER_SECRET and WORKER_CRON_SECRET in .env.local
 npx wrangler secret put COLORBENZ_PLATFORM_ADMIN_EMAILS
-npx wrangler secret put WORKER_CRON_SECRET
 # optional: EMAIL_API_KEY, PHOTO_AI_API_KEY
 npm run deploy:cf
 ```
+
+`deploy:cf` rebuilds first and removes `.env*` values from the build (`scripts/strip-bundled-env.mjs`), because OpenNext would otherwise put local secrets inside the Worker's code.
 
 Non-secret settings (`APP_URL`, `EMAIL_PROVIDER`, `PHOTO_AI_PROVIDER`) live in `vars` in `wrangler.jsonc`. After deploying, open `https://<app>/api/health` and confirm `"reachable": true`.
 

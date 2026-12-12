@@ -19,5 +19,5 @@ res=$(curl -s --max-time 30 -X POST "$WORKER/api/origin" \
   -d "{\"origin\":\"$origin\"}")
 case "$res" in
   *'"target":"supabase"'*) echo "$origin" > "$STATE/last"; echo "registered $origin";;
-  *) echo "register refused: $res";;
+  *) echo "register refused: $(printf %s "$res" | tr '\n' ' ' | cut -c1-120)";;
 esac

@@ -5,9 +5,10 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "build:cf": "opennextjs-cloudflare build",
-    "preview:cf": "opennextjs-cloudflare preview",
-    "deploy:cf": "opennextjs-cloudflare deploy",
+    "build:cf": "opennextjs-cloudflare build && node scripts/strip-bundled-env.mjs",
+    "preview:cf": "npm run build:cf && opennextjs-cloudflare preview",
+    "secrets:cf": "node scripts/set-worker-secrets.mjs",
+    "deploy:cf": "npm run build:cf && opennextjs-cloudflare deploy",
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
